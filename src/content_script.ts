@@ -7,16 +7,18 @@ import { categoryOf, Selection, showVehiclePicker } from './vehicle_picker';
 import { LotStore } from './lot_store';
 import { LotNotes, mountLotNotes } from './lot_notes';
 import { detectRisks, Risk } from './risks';
+import { getAutoLookupEnabled, getSettings, getToken, setStored, AUTO_LOOKUP_KEY } from './settings';
+import { isContextInvalidated, StorageSetResult } from './storage';
+import { categoryOf, Selection, showVehiclePicker } from './vehicle_picker';
+import { LotStore } from './lot_store';
+import { LotNotes, mountLotNotes } from './lot_notes';
+import { detectRisks, Risk } from './risks';
 import { LOGO, RadarEntry, updateRadar } from './radar';
+import { getTextContent, pageText, textBlocks, findElementsByText, findDescriptionElement, findBidText, ensureContainer, getResultsContainer, escapeHtml, row, stat, percent, reduceMotion, risksBlock, maxBidInner, breakdownHtml, countUp, setCosts, applyTabs, ICON } from './dom_utils';
 
-const VEHICLE_DESCRIPTION_PATTERN = /(?:[^/\s,]+\/)?[^/,]+\/[^,]+,\s*\d{2}\/\d{2}/i;
 const DETAIL_PANEL_ID = 'fipe-detail-helper';
 const COLOR_GOOD = '#43e5a0';
 const COLOR_BAD = '#ff8a65';
-const COMMISSION_PATTERN = /(\d+(?:[.,]\d+)?)\s*%\s*(?:referente à comissão|comissão do leiloeiro)/i;
-// The site words this fee "administrativas" on some auctions and "operacionais" on others.
-const ADMIN_FEE_PATTERN = /Despesas (?:administrativas|operacionais)[^,]*?no valor de\s*(R\$\s*[\d.]+,\d{2})/i;
-const LOGISTICS_FEE_PATTERN = /Despesas de logística[^,]*?no valor de\s*(R\$\s*[\d.]+,\d{2})/i;
 
 let ipvaTimer: number | null = null;
 function setIpvaFee(value: number): Promise<StorageSetResult> {
@@ -32,21 +34,14 @@ function setIpvaFee(value: number): Promise<StorageSetResult> {
 const IPVA_PAID_PATTERN = /IPVA\s*\d{0,4}\s*PAGO/i;
 
 function extractFeesFromPage(root: ParentNode = document): PageFees {
-  const result: PageFees = {};
-
   const bodyText = (root instanceof Document ? root.body : (root as Element))?.textContent || '';
-  if (IPVA_PAID_PATTERN.test(bodyText)) {
-    result.ipvaPaid = true;
-  }
-
+  const result = extractFeesFromText(bodyText);
+  
   const lists = root.querySelectorAll('ul.small.text-secondary');
   for (let i = 0; i < lists.length; i++) {
     const text = lists[i].textContent || '';
 
-    if (IPVA_PAID_PATTERN.test(text)) {
-      result.ipvaPaid = true;
-    }
-
+    // Check for fees within lists (commission, admin, logistics)
     const commissionMatch = text.match(COMMISSION_PATTERN);
     if (commissionMatch) {
       const rate = parseFloat(commissionMatch[1].replace(',', '.')) / 100;
@@ -65,7 +60,6 @@ function extractFeesFromPage(root: ParentNode = document): PageFees {
       result.logisticsFee = parseCurrency(logisticsMatch[1]);
     }
   }
-
   return result;
 }
 
