@@ -1,6 +1,15 @@
+# Environment and secrets
+.env
+.env.local
+.env.*.local
+*.key
+*.pem
+*.p12
+secrets/
+config/secrets.yml
+
 node_modules
 dist
-.env
 .firefox-profile
 web-ext-artifacts
 *.log
