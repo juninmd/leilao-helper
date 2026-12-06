@@ -1,7 +1,9 @@
 import { CHECKLIST, LotStore, safeLotUrl } from './lot_store';
 import { chromeBackend, readUsage } from './persistent_cache';
-import { getToken } from './settings';
-import { checkForUpdate, currentVersion, showBadge, UpdateStatus } from './update_check';
+import { cleanSiteFees, DISABLED_SITES_KEY, exportBackup, getDisabledSites, getToken, parseBackup, setStored, SITE_FEES_KEY } from './settings';
+import { storageGet } from './storage';
+import { SITES } from './sites';
+import { applyUpdate, checkForUpdate, currentVersion, getUpdatePrefs, setUpdatePrefs, showBadge, UpdateStatus } from './update_check';
 
 // Documented FIPE v2 daily limits (fipe.api.br): 500 unauthenticated, 1.000 with the free token.
 export const DAILY_LIMIT = { anon: 500, token: 1000 };
@@ -68,28 +70,68 @@ export async function renderFavorites(): Promise<void> {
 }
 
 const isFirefox = () => /firefox/i.test(navigator.userAgent);
+let lastStatus: UpdateStatus | null = null;
 
 function showUpdate(s: UpdateStatus | null) {
+  lastStatus = s;
   const banner = document.getElementById('updateBanner');
   const title = document.getElementById('updateTitle');
   const how = document.getElementById('updateHow');
   const link = document.getElementById('updateLink') as HTMLAnchorElement | null;
   const statusEl = document.getElementById('updateStatus');
-  if (statusEl) statusEl.textContent = !s ? 'sem informação de versões' : s.available ? `${s.latest} disponível` : 'você está na versão mais recente';
+  if (statusEl) statusEl.textContent = !s ? 'sem informação de versões' : s.available ? `${s.latest} disponível${s.skipped ? ' (ignorada)' : ''}` : 'você está na versão mais recente';
   if (!banner || !title || !how || !link) return;
-  banner.hidden = !s?.available;
+  banner.hidden = !s?.available || s.skipped;
   if (!s?.available) return;
   title.textContent = `Versão ${s.latest} disponível`;
-  how.textContent = isFirefox()
-    ? 'O Firefox instala sozinho em breve, ou baixe o .xpi agora.'
-    : 'Baixe o .zip, extraia na pasta da extensão e recarregue.';
-  link.href = s.url;
+  const firefox = isFirefox();
+  how.textContent = firefox
+    ? 'O Firefox instala sozinho; Instalar agora antecipa.'
+    : 'Baixe o .zip, extraia por cima da pasta da extensão e recarregue.';
+  // Direct download of this browser's package when the release has it; the release page otherwise.
+  link.href = (firefox ? s.assets?.firefox : s.assets?.chrome) ?? s.url;
+  link.textContent = (firefox ? s.assets?.firefox : s.assets?.chrome) ? 'Baixar' : 'Ver versão';
+  const page = document.getElementById('releasePage');
+  if (page) page.hidden = !(firefox ? s.assets?.firefox : s.assets?.chrome); // the link already opens the release page
+  const notesBox = document.getElementById('updateNotesBox');
+  const notes = document.getElementById('updateNotes');
+  if (notesBox && notes) { notes.textContent = s.notes ?? ''; notesBox.hidden = !s.notes; }
+}
+
+function bindUpdateButtons() {
+  const msg = (text: string) => { const el = document.getElementById('updateMsg'); if (el) el.textContent = text; };
+  const once = (id: string, fn: (b: HTMLButtonElement) => void) => {
+    const b = document.getElementById(id) as HTMLButtonElement | null;
+    if (b && !b.dataset.bound) { b.dataset.bound = 'true'; fn(b); }
+  };
+  once('installUpdate', b => b.addEventListener('click', async () => {
+    b.disabled = true;
+    msg('Pedindo a atualização ao navegador…');
+    const result = await applyUpdate();
+    msg(result === 'installing'
+      ? 'Baixando. A extensão recarrega sozinha em instantes.'
+      : isFirefox()
+        ? 'O Firefox ainda não liberou. Baixe o .xpi e arraste para o Firefox.'
+        : 'Este Chrome não atualiza extensões fora da loja: baixe o .zip, extraia por cima da pasta e clique em Recarregar extensão (aba API).');
+    b.disabled = false;
+  }));
+  once('skipUpdate', b => b.addEventListener('click', async () => {
+    if (!lastStatus) return;
+    await setUpdatePrefs({ skipped: lastStatus.latest });
+    const s = { ...lastStatus, skipped: true };
+    showUpdate(s);
+    showBadge(s);
+  }));
+  once('releasePage', b => b.addEventListener('click', () => {
+    window.open(lastStatus?.url ?? 'https://github.com/juninmd/leilao-helper/releases/latest', '_blank', 'noopener');
+  }));
 }
 
 /** Version line, update banner and "Verificar atualizações" in the popup. */
 export async function renderUpdate(): Promise<void> {
   const version = document.getElementById('versionText');
   if (version) version.textContent = currentVersion();
+  bindUpdateButtons();
   const button = document.getElementById('checkUpdate') as HTMLButtonElement | null;
   if (button && !button.dataset.bound) {
     button.dataset.bound = 'true';
@@ -97,6 +139,9 @@ export async function renderUpdate(): Promise<void> {
       button.disabled = true;
       const statusEl = document.getElementById('updateStatus');
       if (statusEl) statusEl.textContent = 'verificando…';
+      // A manual check shows the version again even if it was skipped before.
+      const prefs = await getUpdatePrefs();
+      if (prefs.skipped) await setUpdatePrefs({ skipped: undefined });
       const s = await checkForUpdate({ force: true });
       showUpdate(s);
       showBadge(s);
@@ -106,4 +151,74 @@ export async function renderUpdate(): Promise<void> {
   const s = await checkForUpdate();
   showUpdate(s);
   showBadge(s);
+}
+
+/** "Verificar atualizações automaticamente" and "Recarregar extensão" (API tab). */
+export function bindUpdatePrefs(): void {
+  const box = document.getElementById('autoUpdate') as HTMLInputElement | null;
+  if (box) {
+    void getUpdatePrefs().then(p => { box.checked = p.auto; });
+    box.addEventListener('change', () => { void setUpdatePrefs({ auto: box.checked }); });
+  }
+  document.getElementById('reloadExt')?.addEventListener('click', () => globalThis.chrome?.runtime?.reload?.());
+}
+
+/** "Sites" tab: one switch per supported site; a "taxas próprias" tag where the buyer set site fees. */
+export async function renderSites(): Promise<void> {
+  const list = document.getElementById('siteList');
+  if (!list) return;
+  const [disabled, stored] = await Promise.all([getDisabledSites(), storageGet<Record<string, unknown>>('sync', [SITE_FEES_KEY])]);
+  const fees = cleanSiteFees(stored.ok ? stored.value?.[SITE_FEES_KEY] : undefined);
+  list.replaceChildren(...SITES.map(site => {
+    const item = document.createElement('li');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.id = `site-${site.id}`;
+    box.checked = !disabled.includes(site.id);
+    box.addEventListener('change', async () => {
+      const now = new Set(await getDisabledSites());
+      if (box.checked) now.delete(site.id); else now.add(site.id);
+      await setStored({ [DISABLED_SITES_KEY]: [...now] });
+    });
+    const label = document.createElement('label');
+    label.htmlFor = box.id;
+    label.textContent = site.name;
+    const domain = document.createElement('span');
+    domain.className = 'domain';
+    domain.textContent = site.domains[0];
+    label.append(domain);
+    const own = document.createElement('span');
+    own.className = 'own';
+    own.textContent = 'taxas próprias';
+    own.hidden = !fees[site.id];
+    item.append(box, label, own);
+    return item;
+  }));
+}
+
+/** Export/import of the settings as JSON (API tab). `onImported` reloads the form. */
+export function bindBackup(onImported: () => void): void {
+  const hint = document.getElementById('backupHint');
+  const say = (t: string) => { if (hint) hint.textContent = t; };
+  document.getElementById('exportSettings')?.addEventListener('click', async () => {
+    const blob = new Blob([await exportBackup()], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `astral-comet-config-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    say('Arquivo exportado.');
+  });
+  const file = document.getElementById('importFile') as HTMLInputElement | null;
+  document.getElementById('importSettings')?.addEventListener('click', () => file?.click());
+  file?.addEventListener('change', async () => {
+    const f = file.files?.[0];
+    file.value = '';
+    if (!f) return;
+    const values = parseBackup(await f.text());
+    if (!values) { say('Arquivo inválido: nada foi alterado.'); return; }
+    const res = await setStored(values);
+    say(res.ok ? 'Configurações importadas.' : 'Não foi possível importar. Tente novamente.');
+    if (res.ok) onImported();
+  });
 }

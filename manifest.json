@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Leilão FIPE Helper",
   "version": "1.0.0",
-  "description": "Exibe o valor FIPE e lucro calculado no site Freitas Leiloeiro.",
+  "description": "Mostra a FIPE e o lucro estimado nos lotes dos principais sites de leilão de veículos do Brasil.",
   "permissions": [
     "storage",
     "alarms"
@@ -26,6 +26,45 @@
         "https://www.freitasleiloeiro.com.br/leiloes/*",
         "https://freitasleiloeiro.com.br/Leiloes/*",
         "https://freitasleiloeiro.com.br/leiloes/*"
+      ],
+      "js": [
+        "dist/content_script.global.js"
+      ],
+      "css": [
+        "dist/styles.css"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://copart.com.br/*",
+        "https://*.copart.com.br/*",
+        "https://superbid.net/*",
+        "https://*.superbid.net/*",
+        "https://superbid.com.br/*",
+        "https://*.superbid.com.br/*",
+        "https://sodresantoro.com.br/*",
+        "https://*.sodresantoro.com.br/*",
+        "https://megaleiloes.com.br/*",
+        "https://*.megaleiloes.com.br/*",
+        "https://vipleiloes.com.br/*",
+        "https://*.vipleiloes.com.br/*",
+        "https://zukerman.com.br/*",
+        "https://*.zukerman.com.br/*",
+        "https://palaciodosleiloes.com.br/*",
+        "https://*.palaciodosleiloes.com.br/*",
+        "https://parquedosleiloes.com.br/*",
+        "https://*.parquedosleiloes.com.br/*",
+        "https://pestanaleiloes.com.br/*",
+        "https://*.pestanaleiloes.com.br/*",
+        "https://leilo.com.br/*",
+        "https://*.leilo.com.br/*",
+        "https://kronbergleiloes.com.br/*",
+        "https://*.kronbergleiloes.com.br/*",
+        "https://satoleiloes.com.br/*",
+        "https://*.satoleiloes.com.br/*",
+        "https://leiloesjudiciais.com.br/*",
+        "https://*.leiloesjudiciais.com.br/*"
       ],
       "js": [
         "dist/content_script.global.js"

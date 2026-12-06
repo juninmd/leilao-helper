@@ -1,7 +1,10 @@
 import { FipeError, fipeErrorMessage, FipeService } from './fipe_service';
 import { CalculationResult } from './types';
-import { bidRange, calculate, CURRENCY_PATTERN, dealScore, extractCurrency, Fees, PageFees, parseBidInput, parseCurrency, parseDescription } from './lib';
-import { getAutoLookupEnabled, getSettings, getToken, setStored, AUTO_LOOKUP_KEY } from './settings';
+import { bidRange, calculate, CURRENCY_PATTERN, dealScore, extractCurrency, Fees, PageFees, parseBidInput, parseCurrency } from './lib';
+import { getAutoLookupEnabled, getSettings, getToken, isSiteEnabled, setStored, AUTO_LOOKUP_KEY } from './settings';
+import { looksLikeVehicle, ParsedVehicle, parseVehicle } from './vehicle_text';
+import { mergePageFees, parsePageFees, pickBidText } from './page_parse';
+import { selectors, siteForHost } from './sites';
 import { isContextInvalidated, StorageSetResult } from './storage';
 import { categoryOf, Selection, showVehiclePicker } from './vehicle_picker';
 import { LotStore } from './lot_store';
@@ -9,14 +12,15 @@ import { LotNotes, mountLotNotes } from './lot_notes';
 import { detectRisks, Risk } from './risks';
 import { LOGO, RadarEntry, updateRadar } from './radar';
 
-const VEHICLE_DESCRIPTION_PATTERN = /(?:[^/\s,]+\/)?[^/,]+\/[^,]+,\s*\d{2}\/\d{2}/i;
+// Which auction site this tab is on; null only in tests that load the script on another host.
+const SITE = siteForHost(window.location.hostname);
+const IS_FREITAS = SITE?.id === 'freitas';
+// Freitas prints Detran names ("FIAT/UNO MILLE, 08/09"); every site may print free text ("Fiat Uno 1.0 2012/2013").
+const DETRAN_PATTERN = /(?:[^/\s,]+\/)?[^/,]+\/[^,]+,\s*\d{2}\/\d{2}/i;
+const isVehicleText = (text: string) => DETRAN_PATTERN.test(text) || looksLikeVehicle(text);
 const DETAIL_PANEL_ID = 'fipe-detail-helper';
 const COLOR_GOOD = '#43e5a0';
 const COLOR_BAD = '#ff8a65';
-const COMMISSION_PATTERN = /(\d+(?:[.,]\d+)?)\s*%\s*(?:referente à comissão|comissão do leiloeiro)/i;
-// The site words this fee "administrativas" on some auctions and "operacionais" on others.
-const ADMIN_FEE_PATTERN = /Despesas (?:administrativas|operacionais)[^,]*?no valor de\s*(R\$\s*[\d.]+,\d{2})/i;
-const LOGISTICS_FEE_PATTERN = /Despesas de logística[^,]*?no valor de\s*(R\$\s*[\d.]+,\d{2})/i;
 
 let ipvaTimer: number | null = null;
 function setIpvaFee(value: number): Promise<StorageSetResult> {
@@ -29,44 +33,14 @@ function setIpvaFee(value: number): Promise<StorageSetResult> {
   });
 }
 
-const IPVA_PAID_PATTERN = /IPVA\s*\d{0,4}\s*PAGO/i;
-
-function extractFeesFromPage(root: ParentNode = document): PageFees {
-  const result: PageFees = {};
-
-  const bodyText = (root instanceof Document ? root.body : (root as Element))?.textContent || '';
-  if (IPVA_PAID_PATTERN.test(bodyText)) {
-    result.ipvaPaid = true;
-  }
-
-  const lists = root.querySelectorAll('ul.small.text-secondary');
-  for (let i = 0; i < lists.length; i++) {
-    const text = lists[i].textContent || '';
-
-    if (IPVA_PAID_PATTERN.test(text)) {
-      result.ipvaPaid = true;
-    }
-
-    const commissionMatch = text.match(COMMISSION_PATTERN);
-    if (commissionMatch) {
-      const rate = parseFloat(commissionMatch[1].replace(',', '.')) / 100;
-      if (!Number.isNaN(rate)) {
-        result.commissionRate = rate;
-      }
-    }
-
-    const adminMatch = text.match(ADMIN_FEE_PATTERN);
-    if (adminMatch) {
-      result.adminFee = parseCurrency(adminMatch[1]);
-    }
-
-    const logisticsMatch = text.match(LOGISTICS_FEE_PATTERN);
-    if (logisticsMatch) {
-      result.logisticsFee = parseCurrency(logisticsMatch[1]);
-    }
-  }
-
-  return result;
+/** Fees stated on the page: the site's fee blocks first, then the lot's own text. IPVA "pago" anywhere counts. */
+function extractFeesFromPage(root: ParentNode, scope: Element): PageFees {
+  const blocks = [...root.querySelectorAll(SITE?.fees?.join(',') || 'ul.small.text-secondary')].map(el => parsePageFees(el.textContent || ''));
+  const scopeFees = parsePageFees(pageText(scope));
+  const bodyText = root instanceof Document ? root.body?.textContent || '' : '';
+  const ipva = parsePageFees(bodyText.match(/IPVA[^.\n]{0,40}/gi)?.join(' ') ?? '');
+  // Freitas has worked from its fee lists alone for long; other sites state fees in free text inside the lot.
+  return IS_FREITAS ? mergePageFees(...blocks, { ipvaPaid: scopeFees.ipvaPaid || ipva.ipvaPaid }) : mergePageFees(...blocks, scopeFees, { ipvaPaid: ipva.ipvaPaid });
 }
 
 function getTextContent(element: Element | null): string {
@@ -125,20 +99,14 @@ function findElementsByText(root: ParentNode, pattern: RegExp): HTMLElement[] {
   return matches;
 }
 
-const DESCRIPTION_SELECTORS = [
-  '.cardLote-descVeic',
-  '[class*="descVeic"]',
-  '[class*="Descricao"]',
-  '[class*="descricao"]',
-  'div[style*="text-align:justify"]',
-];
+const DESCRIPTION_SELECTORS = selectors(SITE, 'titles');
 
 /** Number of distinct vehicle descriptions inside a node (including the node itself). */
 function countDescriptions(root: HTMLElement): number {
   const found = new Set<Element>();
   const candidates = [...(root.matches(DESCRIPTION_SELECTORS.join(',')) ? [root] : []), ...root.querySelectorAll(DESCRIPTION_SELECTORS.join(','))];
   for (const el of candidates) {
-    if (VEHICLE_DESCRIPTION_PATTERN.test(getTextContent(el))) found.add(el);
+    if (isVehicleText(getTextContent(el))) found.add(el);
   }
   return found.size;
 }
@@ -147,24 +115,26 @@ function findDescriptionElement(root: ParentNode): HTMLElement | null {
   for (const selector of DESCRIPTION_SELECTORS) {
     const elements = root.querySelectorAll(selector);
     for (let index = 0; index < elements.length; index += 1) {
+      if (elements[index].closest(OWN_UI)) continue;
       const text = getTextContent(elements[index]);
-      if (VEHICLE_DESCRIPTION_PATTERN.test(text)) {
+      if (isVehicleText(text)) {
         return elements[index] as HTMLElement;
       }
     }
   }
 
-  const textMatches = findElementsByText(root, VEHICLE_DESCRIPTION_PATTERN);
-  return textMatches.find(element => getTextContent(element).length < 250) || null;
+  const textMatches = findElementsByText(root, IS_FREITAS ? DETRAN_PATTERN : /\d{2}/);
+  return textMatches.find(element => isVehicleText(getTextContent(element))) || null;
 }
 
 function findBidText(root: ParentNode): string {
-  for (const selector of ['#hdMaiorLance', '#dvMaiorLance', '[id*="MaiorLance"]', '[class*="MaiorLance"]']) {
+  for (const selector of SITE?.bids ?? ['#hdMaiorLance', '#dvMaiorLance', '[id*="MaiorLance"]', '[class*="MaiorLance"]']) {
     const elements = root.querySelectorAll(selector);
     for (let index = 0; index < elements.length; index += 1) {
       const element = elements[index];
       if (selector !== '#hdMaiorLance' && !isVisible(element)) continue;
 
+      if (element.closest(OWN_UI)) continue;
       const inputValue = (element as HTMLInputElement).value;
       if (inputValue) {
         const value = parseBidInput(inputValue);
@@ -174,22 +144,13 @@ function findBidText(root: ParentNode): string {
       }
 
       const text = getTextContent(element);
-      const currency = extractCurrency(text);
-      if (currency) return currency;
+      // Freitas' bid boxes hold only the bid; elsewhere a generic box may also hold fees, so pick among its texts.
+      const currency = IS_FREITAS ? extractCurrency(text) : (text.length < 120 && /lance|valor|bid/i.test(text) ? pickBidText([text]) : null);
+      if (currency && currency !== '0') return currency;
     }
   }
 
-  const candidates = findElementsByText(root, CURRENCY_PATTERN)
-    .map(element => pageText(element))
-    .filter(text => !/incremento/i.test(text));
-
-  const currentBid = candidates.find(text => /maior lance|lance atual/i.test(text));
-  if (currentBid) return extractCurrency(currentBid) || '0';
-
-  const initialBid = candidates.find(text => /lance inicial/i.test(text));
-  if (initialBid) return extractCurrency(initialBid) || '0';
-
-  return extractCurrency(candidates[0] || '') || '0';
+  return pickBidText(findElementsByText(root, CURRENCY_PATTERN).map(element => pageText(element)));
 }
 
 function ensureContainer(host: HTMLElement, insertionTarget: HTMLElement, id?: string): HTMLElement {
@@ -237,6 +198,11 @@ interface LotContext {
   scope: Element;
   description: string;
   bidText: string;
+}
+
+/** Brand, model and year of a lot. Detail pages often show the year apart from the title ("Ano/Modelo: 2013"). */
+function parseLot(ctx: LotContext): ParsedVehicle | null {
+  return parseVehicle(ctx.description, pageText(ctx.scope).slice(0, 3000));
 }
 
 const contexts = new WeakMap<HTMLElement, LotContext>();
@@ -509,7 +475,7 @@ function showLoading(container: HTMLElement) {
 function reportRadar(container: HTMLElement, ctx: LotContext, data: { profit: number | null; score: number | null; risks: Risk[] } | null) {
   if (container.id) return; // the detail page has one lot: nothing to compare
   if (data) {
-    const parsed = parseDescription(ctx.description);
+    const parsed = parseLot(ctx);
     radarEntries.set(container, { container, card: ctx.scope as HTMLElement, title: parsed ? `${parsed.brand} ${parsed.model}` : ctx.description, profit: data.profit, score: data.score, high: data.risks.filter(r => r.level === 'high').length });
   } else radarEntries.delete(container);
   scheduleRadar();
@@ -533,7 +499,7 @@ async function renderEvaluation(container: HTMLElement, ctx: LotContext, overrid
   }
 
   const picked = override ?? overrides.get(container);
-  const parsed = picked ? null : parseDescription(ctx.description);
+  const parsed = picked ? null : parseLot(ctx);
   container.style.borderLeftColor = '';
 
   if (!picked && !parsed) {
@@ -549,8 +515,8 @@ async function renderEvaluation(container: HTMLElement, ctx: LotContext, overrid
   showLoading(container);
 
   const bidValue = parseCurrency(ctx.bidText);
-  const [settings, token] = await Promise.all([getSettings(), getToken()]);
-  const pageFees = extractFeesFromPage(ctx.root);
+  const [settings, token] = await Promise.all([getSettings(SITE?.id), getToken()]);
+  const pageFees = extractFeesFromPage(ctx.root, ctx.scope);
   const risks = detectRisks(textBlocks(ctx.scope));
   const base: View = { fipe: null, risks, settings, pageFees, bid: bidValue };
   notes.get(container)?.setMaxBid(null);
@@ -601,8 +567,8 @@ async function renderEvaluation(container: HTMLElement, ctx: LotContext, overrid
 function openManual(container: HTMLElement) {
   const ctx = contexts.get(container);
   if (!ctx) return;
-  void getSettings().then(settings => {
-    const input = { detected: parseDescription(ctx.description), initial: overrides.get(container), ipvaFee: settings.ipvaFee };
+  void getSettings(SITE?.id).then(settings => {
+    const input = { detected: parseLot(ctx), initial: overrides.get(container), ipvaFee: settings.ipvaFee };
     showVehiclePicker(input, async (picked, ipvaFee) => {
       overrides.set(container, picked);
       await setIpvaFee(ipvaFee);
@@ -700,7 +666,7 @@ async function renderWithMode(container: HTMLElement, ctx: LotContext) {
   container.style.borderLeftColor = '';
   setCosts(container, '');
   reportRadar(container, ctx, null);
-  const parsed = parseDescription(ctx.description);
+  const parsed = parseLot(ctx);
   const resultsEl = getResultsContainer(container);
   resultsEl.innerHTML = `
     <div class="fipe-manual-state">
@@ -717,7 +683,8 @@ async function renderWithMode(container: HTMLElement, ctx: LotContext) {
   resultsEl.querySelector<HTMLButtonElement>('.fipe-manual-once')?.addEventListener('click', () => void renderEvaluation(container, ctx));
 }
 
-function findLotCards(): HTMLElement[] {
+/** Freitas: its card classes and "LoteDetalhes" links, as the extension has always read them. */
+function findFreitasCards(): HTMLElement[] {
   const cards = new Set<HTMLElement>();
 
   document
@@ -737,8 +704,42 @@ function findLotCards(): HTMLElement[] {
   return [...cards].filter(card => ![...cards].some(other => other !== card && other.contains(card)));
 }
 
-async function processLot(card: HTMLElement) {
-  const descriptionElement = findDescriptionElement(card);
+const STOP = new Set(['BODY', 'MAIN', 'HTML']);
+
+/**
+ * Any other site: find every element that reads like a vehicle title with the first title selector that finds any,
+ * then climb from each title to the largest ancestor holding no other title. That ancestor is the lot's card,
+ * whatever the site calls it. Titles inside a link-to-lot or a known card class are preferred.
+ */
+function findGenericCards(): { card: HTMLElement; title: HTMLElement }[] {
+  for (const selector of DESCRIPTION_SELECTORS) {
+    if (selector === 'h1') continue; // one per page: a detail page's title, not a listing
+    const titles = [...document.querySelectorAll<HTMLElement>(selector)]
+      .filter(el => !el.closest(OWN_UI) && isVisible(el) && isVehicleText(getTextContent(el)))
+      .filter((el, _, all) => !all.some(other => other !== el && el.contains(other))); // innermost only
+    if (titles.length < 2) continue;
+    const holdsOther = (node: Element, self: HTMLElement) => titles.some(t => t !== self && node.contains(t));
+    return titles.map(title => {
+      let card: HTMLElement = title;
+      while (card.parentElement && !STOP.has(card.parentElement.tagName) && !holdsOther(card.parentElement, title)) card = card.parentElement;
+      return { card, title };
+    }).filter(({ card, title }) => card !== title); // a title with no card of its own (a table of titles) gets no panel
+  }
+  return [];
+}
+
+/** Keeps our panel's clicks from following the card's link on sites where the whole card is an <a>. */
+function guardLinkClicks(container: HTMLElement) {
+  if (container.dataset.guard || !container.closest('a')) return;
+  container.dataset.guard = 'true';
+  container.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (!(e.target as Element).closest('label, input, select, textarea')) e.preventDefault();
+  });
+}
+
+async function processLot(card: HTMLElement, title?: HTMLElement) {
+  const descriptionElement = title ?? findDescriptionElement(card);
   if (!descriptionElement) return;
 
   const description = getTextContent(descriptionElement);
@@ -748,16 +749,25 @@ async function processLot(card: HTMLElement) {
     card.querySelector<HTMLElement>('[class*="lance"]')?.parentElement ||
     card;
 
-  const container = ensureContainer(card, insertionTarget as HTMLElement);
+  const container = ensureContainer(card, (IS_FREITAS ? insertionTarget : card) as HTMLElement);
+  guardLinkClicks(container);
   await renderWithMode(container, { root: card, scope: card, description, bidText });
 }
 
 function isDetailPage(): boolean {
-  return /LoteDetalhes/i.test(window.location.href);
+  return (SITE?.detail ?? /LoteDetalhes/i).test(window.location.href);
+}
+
+/** Detail page title: the h1 first (one per page), then the site's title selectors. */
+function findDetailTitle(): HTMLElement | null {
+  // The year may sit in a details list next to the title ("Ano/Modelo: 2008/2009"), so read it with its surroundings.
+  const h1 = [...document.querySelectorAll<HTMLElement>('h1')].find(el => !el.closest(OWN_UI) &&
+    (isVehicleText(getTextContent(el)) || parseVehicle(getTextContent(el), pageText(el.parentElement ?? el).slice(0, 3000)) !== null));
+  return IS_FREITAS ? findDescriptionElement(document) : h1 ?? findDescriptionElement(document);
 }
 
 async function processDetailPage() {
-  const descriptionElement = findDescriptionElement(document);
+  const descriptionElement = findDetailTitle();
   if (!descriptionElement) return;
 
   const description = getTextContent(descriptionElement);
@@ -770,14 +780,15 @@ async function processDetailPage() {
 
   if (!(host instanceof HTMLElement)) return;
 
-  const insertionTarget =
-    descriptionElement.closest('.card') ||
-    descriptionElement.parentElement ||
-    host;
+  const insertionTarget = IS_FREITAS
+    ? descriptionElement.closest('.card') || descriptionElement.parentElement || host
+    : descriptionElement.parentElement || host;
 
   const container = ensureContainer(host, insertionTarget as HTMLElement, DETAIL_PANEL_ID);
-  if (container.parentElement !== insertionTarget) {
-    insertionTarget.prepend(container);
+  if (IS_FREITAS) {
+    if (container.parentElement !== insertionTarget) insertionTarget.prepend(container);
+  } else if (descriptionElement.nextElementSibling !== container) {
+    descriptionElement.after(container); // right under the title, where the buyer is looking
   }
 
   if (!notes.has(container)) {
@@ -803,8 +814,17 @@ function scanPage() {
       return;
     }
 
-    for (const card of findLotCards()) {
-      void processLot(card);
+    if (IS_FREITAS || !SITE) {
+      for (const card of findFreitasCards()) void processLot(card);
+      return;
+    }
+
+    const lots = findGenericCards();
+    if (lots.length >= 2) {
+      for (const { card, title } of lots) void processLot(card, title);
+    } else if (!document.querySelector('.fipe-helper-container[data-role="lot"]:not(#' + DETAIL_PANEL_ID + ')')) {
+      // Sites whose lot URL we do not know: one vehicle heading and no listing means a lot page.
+      void processDetailPage();
     }
   }, 150);
 }
@@ -824,7 +844,15 @@ function rescanAll() {
 }
 
 if (window.self === window.top) {
-  const start = () => {
+  const start = async () => {
+    if (SITE && !(await isSiteEnabled(SITE.id))) {
+      // Switched off in the popup: stay idle, but wake up if it is switched back on.
+      globalThis.chrome?.storage?.onChanged?.addListener(function wake(changes, area) {
+        if (area === 'sync' && changes.disabledSites) { globalThis.chrome.storage.onChanged.removeListener(wake); void start(); }
+      });
+      return;
+    }
+
     scanPage();
 
     const observer = new MutationObserver((mutations) => {
@@ -840,14 +868,24 @@ if (window.self === window.top) {
     });
 
     // Re-render when settings (or the auto-lookup toggle) change in the popup or another tab.
-    globalThis.chrome?.storage?.onChanged?.addListener((_changes, area) => {
-      if (area === 'sync') rescanAll();
+    globalThis.chrome?.storage?.onChanged?.addListener(function onChange(changes, area) {
+      if (area !== 'sync') return;
+      const disabled = changes.disabledSites?.newValue;
+      if (SITE && Array.isArray(disabled) && disabled.includes(SITE.id)) {
+        // Switched off in the popup: take our UI off the page and go idle until switched back on.
+        observer.disconnect();
+        globalThis.chrome.storage.onChanged.removeListener(onChange);
+        document.querySelectorAll(OWN_UI).forEach(el => el.remove());
+        void start();
+        return;
+      }
+      rescanAll();
     });
   };
 
   if (document.body) {
-    start();
+    void start();
   } else {
-    document.addEventListener('DOMContentLoaded', start, { once: true });
+    document.addEventListener('DOMContentLoaded', () => void start(), { once: true });
   }
 }

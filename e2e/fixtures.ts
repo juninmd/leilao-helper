@@ -134,3 +134,42 @@ export async function serve(context: BrowserContext, pages: Record<string, () =>
 
 export const popupUrl = () => `chrome-extension://${extensionId(ROOT)}/dist/popup.html`;
 export const lotCard = (page: Page, i: number) => page.locator(`[data-testid="lot-${i}"] .fipe-helper-container`);
+
+// ---- Other auction sites (free-text titles, no Freitas classes). Shapes are generic on purpose: the extension must
+// find lots by their text, whatever the site calls its cards. ----
+export const COPART_LIST_URL = 'https://www.copart.com.br/lotSearchResults?query=uno';
+export const COPART_DETAIL_URL = 'https://www.copart.com.br/lot/1234567';
+
+export interface SiteLot { title: string; bid: number; extra?: string }
+
+export async function serveSite(context: BrowserContext, host: RegExp, pages: Record<string, () => string>) {
+  await context.route(host, route => {
+    const url = new URL(route.request().url());
+    const html = pages[url.pathname + url.search] ?? pages[url.pathname];
+    if (!html) return route.fulfill({ status: 404, body: 'not found' });
+    return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html() });
+  });
+}
+
+export const siteListPage = (lots: SiteLot[]) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Resultados</title>
+<style>body{font-family:sans-serif;background:#eef}.grid{display:flex;flex-wrap:wrap;gap:12px}.item{display:block;width:340px;background:#fff;padding:12px;border-radius:8px;color:#222;text-decoration:none}</style></head>
+<body><header><nav><a href="/">Início</a> <a href="/veiculos">Veículos</a></nav></header>
+<h1>Resultados da busca (fixture)</h1>
+<div class="grid">${lots.map((l, i) => `
+  <a class="item" data-testid="site-lot-${i}" href="/lot/${1000 + i}">
+    <div class="thumb"><img alt="" width="40" height="30"></div>
+    <h3 class="nome">${l.title}</h3>
+    <p>Lance atual <strong>${money(l.bid)}</strong></p>
+    <p>Incremento R$ 200</p>
+    ${l.extra ?? ''}
+  </a>`).join('')}</div>
+<footer>Comissão do leiloeiro: 5%. Consulte as condições de venda.</footer></body></html>`;
+
+export const siteDetailPage = (l: SiteLot) => `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Lote</title>
+<style>body{font-family:sans-serif;background:#eef}.box{width:640px;background:#fff;padding:12px;border-radius:8px}</style></head>
+<body><div class="box">
+  <h1>${l.title}</h1>
+  <dl><dt>Ano/Modelo</dt><dd>2008/2009</dd><dt>Combustível</dt><dd>Flex</dd></dl>
+  <div class="bid-box"><span>Lance atual:</span> <b>${money(l.bid)}</b></div>
+  ${l.extra ?? ''}
+</div></body></html>`;

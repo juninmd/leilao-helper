@@ -1,5 +1,5 @@
 import { BrowserContext, expect, Page, test } from '@playwright/test';
-import { ApiMode, DETAIL_URL, detailPage, detailPageNoBids, launch, listPage, LIST_URL, Lot, lotCard, mockApis, popupUrl, serve, SHOTS } from './fixtures';
+import { ApiMode, COPART_DETAIL_URL, COPART_LIST_URL, DETAIL_URL, detailPage, detailPageNoBids, launch, listPage, LIST_URL, Lot, lotCard, mockApis, popupUrl, serve, serveSite, SHOTS, siteDetailPage, siteListPage, SiteLot } from './fixtures';
 
 const UNO: Lot = { desc: 'FIAT/UNO MILLE ECONOMY, 08/09', bid: 5000 };      // FIPE 20.000 → profit
 const GOL: Lot = { desc: 'I/VW/GOL 1.0 CITY, 12/13', bid: 38000 };            // FIPE 40.000 → loss
@@ -8,6 +8,8 @@ const NAVE: Lot = { desc: 'XPTO/NAVE ESPACIAL, 10/11', bid: 1000 };           //
 let context: BrowserContext;
 let api: ApiMode;
 let lots: Lot[];
+let siteLots: SiteLot[];
+let siteDetail: SiteLot;
 
 test.beforeEach(async () => {
   context = await launch();
@@ -18,6 +20,15 @@ test.beforeEach(async () => {
     '/Leiloes/Lotes?id=1': () => listPage(lots),
     '/Leiloes/LoteDetalhes?id=1': () => detailPage(UNO),
     '/Leiloes/LoteDetalhes?id=2': () => detailPageNoBids(UNO),
+  });
+  siteLots = [
+    { title: 'Fiat Uno Mille Economy 1.0 2008/2009', bid: 5000, extra: '<p>Taxa administrativa R$ 1.200,00</p>' },
+    { title: 'Volkswagen Gol 1.0 City 2012/2013', bid: 38000 },
+  ];
+  siteDetail = { title: 'FIAT UNO MILLE ECONOMY 1.0', bid: 7500 };
+  await serveSite(context, /copart\.com\.br/, {
+    '/lotSearchResults': () => siteListPage(siteLots),
+    '/lot/1234567': () => siteDetailPage(siteDetail),
   });
 });
 test.afterEach(async () => { await context.close(); });
@@ -657,4 +668,85 @@ test('live APIs: real FIPE price shows up in the page', async () => {
   await expect(card).toContainText('Valor FIPE', { timeout: 30000 });
   await expect(card).toContainText('Gol City');
   await shot(page, '10-fipe-real');
+});
+
+// ─ other auction sites: lots are found by their free-text titles
+test('other sites: a listing with free-text titles gets one panel per lot, fees read from the lot text', async () => {
+  const page = await open(COPART_LIST_URL);
+  const first = page.locator('[data-testid="site-lot-0"] .fipe-helper-container');
+  const second = page.locator('[data-testid="site-lot-1"] .fipe-helper-container');
+  await expect(first).toContainText('Lucro Estimado');
+  await expect(second).toContainText('Lucro Estimado');
+  await expect(page.locator('.fipe-helper-container')).toHaveCount(2);
+  // FIPE 20.000; 5.000 + 250 (5%) + 1.200 (page) + 1.416 (settings) + 40 + 1.500 = 9.406 → profit 10.594
+  await expect(first).toContainText('R$ 10.594,00');
+  await expect(page.locator('.fipe-radar')).toBeVisible();
+  await shot(page, '21-outros-sites-lista');
+  // The whole card is a link: using the panel must not navigate away.
+  await first.locator('.fipe-tab[data-tab="costs"]').click();
+  await expect(first.locator('.fipe-details')).toBeVisible();
+  await first.locator('.fipe-auto-toggle').click();
+  await page.waitForTimeout(300);
+  expect(page.url()).toBe(COPART_LIST_URL);
+});
+
+test('other sites: a lot page shows the panel under the title, with the year from the details and the current bid', async () => {
+  const page = await open(COPART_DETAIL_URL);
+  const panel = page.locator('#fipe-detail-helper');
+  await expect(panel).toContainText('Lucro Estimado');
+  expect(await page.evaluate(() => document.querySelector('h1')!.nextElementSibling?.id)).toBe('fipe-detail-helper');
+  await panel.locator('.fipe-tab[data-tab="costs"]').click();
+  await expect(panel.locator('.fipe-row', { hasText: 'Lance (Maior/Inicial)' }).locator('.fipe-value')).toHaveText('R$ 7.500,00');
+  await expect(panel).toContainText('Comissão Leiloeiro (5%)');
+});
+
+test('popup: per-site fees apply only on that site, and a site can be switched off', async () => {
+  const page = await open(COPART_DETAIL_URL);
+  const panel = page.locator('#fipe-detail-helper');
+  await expect(panel).toContainText('Lucro Estimado');
+  const freitas = await open(DETAIL_URL);
+  await expect(freitas.locator('#fipe-detail-helper')).toContainText('Lucro Estimado');
+
+  const popup = await context.newPage();
+  await popup.setViewportSize({ width: 360, height: 640 });
+  await popup.goto(popupUrl());
+  await popup.selectOption('#feeProfile', 'copart');
+  await expect(popup.locator('#profileNote')).toBeVisible();
+  await expect(popup.locator('#commissionRate')).toHaveValue('');
+  await expect(popup.locator('#commissionRate')).toHaveAttribute('placeholder', 'padrão: 5');
+  await popup.fill('#commissionRate', '10');
+  await popup.click('button[type="submit"]');
+  await expect(popup.locator('#success')).toBeVisible();
+  await panel.locator('.fipe-tab[data-tab="costs"]').click();
+  await expect(panel).toContainText('Comissão Leiloeiro (10%)');
+  // The global value did not change.
+  await popup.selectOption('#feeProfile', '');
+  await expect(popup.locator('#commissionRate')).toHaveValue('5');
+
+  await popup.click('#tab-sites');
+  await expect(popup.locator('#siteList li')).toHaveCount(14);
+  await expect(popup.locator('#siteList li', { hasText: 'Copart Brasil' }).locator('.own')).toBeVisible();
+  await expect(popup.locator('#success')).toBeHidden();
+  await shot(popup, '22-popup-sites');
+  await popup.locator('#site-copart').uncheck();
+  await expect(page.locator('.fipe-helper-container')).toHaveCount(0);
+  await expect(freitas.locator('#fipe-detail-helper')).toContainText('Lucro Estimado');
+  await popup.locator('#site-copart').check();
+  await expect(page.locator('#fipe-detail-helper')).toContainText('Lucro Estimado');
+});
+
+test('popup: settings backup exports the fees but never the token', async () => {
+  const popup = await context.newPage();
+  await popup.goto(popupUrl());
+  await popup.click('#tab-api');
+  await popup.fill('#fipeToken', 'segredo');
+  await popup.click('button[type="submit"]');
+  await expect(popup.locator('#success')).toBeVisible();
+  const download = popup.waitForEvent('download');
+  await popup.click('#exportSettings');
+  const file = await (await download).path();
+  const text = require('fs').readFileSync(file, 'utf8');
+  expect(text).toContain('"commissionRate"');
+  expect(text).not.toContain('segredo');
+  await expect(popup.locator('#autoUpdate')).toBeChecked();
 });

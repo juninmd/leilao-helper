@@ -1,6 +1,31 @@
 # Leilão FIPE Helper 🚗💨
 
-Extensão para Chrome/Brave/Edge e Firefox (Manifest V3) que consulta a **Tabela FIPE** nos lotes do **Freitas Leiloeiro** e calcula o **custo total e o lucro estimado** de cada veículo.
+Extensão para Chrome/Brave/Edge e Firefox (Manifest V3) que consulta a **Tabela FIPE** nos lotes dos **principais sites de leilão de veículos do Brasil** e calcula o **custo total e o lucro estimado** de cada veículo.
+
+## 🏛️ Sites suportados
+
+| Site | Domínio |
+|---|---|
+| Freitas Leiloeiro | freitasleiloeiro.com.br |
+| Copart Brasil | copart.com.br |
+| Superbid | superbid.net |
+| Sodré Santoro | sodresantoro.com.br |
+| Mega Leilões | megaleiloes.com.br |
+| VIP Leilões | vipleiloes.com.br |
+| Zukerman Leilões | zukerman.com.br |
+| Palácio dos Leilões | palaciodosleiloes.com.br |
+| Parque dos Leilões | parquedosleiloes.com.br |
+| Pestana Leilões | pestanaleiloes.com.br |
+| Leilo | leilo.com.br |
+| Kronberg Leilões | kronbergleiloes.com.br |
+| Sato Leilões | satoleiloes.com.br |
+| Leilões Judiciais | leiloesjudiciais.com.br |
+
+O Freitas tem o parser mais testado (homologado em lotes reais). Nos outros sites a extensão acha os lotes pelo **texto**: cada título que se lê como veículo (`Fiat Uno Mille 1.0 2012/2013`, `VW - Gol 1.0 12/13`, `CHEVROLET ONIX LT - ANO 2019`, ou o formato Detran `FIAT/UNO, 08/09`) vira um card, e o card é o maior bloco em volta do título que não contém outro título. Lance (`Lance atual`, `Maior lance`, `Último lance`, `Lance inicial/mínimo`…) e taxas (`Comissão do leiloeiro: 5%`, `Taxa administrativa R$ …`, `DSAL`, `Taxa de remoção`) são lidos do texto do lote. Os perfis de cada site ficam em `src/sites.ts` (seletores e URL do lote); quando o layout de um site mudar, ajuste o perfil e adicione um caso nos testes. A Caixa ficou de fora: o portal dela vende imóveis, e os veículos da Caixa vão a leilão por leiloeiros (vários da lista acima).
+
+No popup, aba **Sites**, dá para desligar a extensão em qualquer um deles.
+
+![Outros sites](docs/screenshots/21-outros-sites-lista.png)
 
 ![Lista de lotes](docs/screenshots/01-lista-lotes.png)
 
@@ -15,7 +40,7 @@ Extensão para Chrome/Brave/Edge e Firefox (Manifest V3) que consulta a **Tabela
 - **Radar do leilão** (lista de lotes): barra acima dos lotes com quantos têm FIPE, quantas oportunidades (nota ≥ 55), quantos têm risco alto e qual é o melhor (selo *Melhor do leilão* no card). Ordena por maior lucro ou maior nota sem mexer no HTML do site (só a ordem visual), destaca só as oportunidades e leva até o melhor lote.
 - **Lance máximo recomendado**: o maior lance que ainda não dá prejuízo contra a FIPE, já com comissão e todas as despesas (`(FIPE − custos fixos) / (1 + comissão)`, arredondado para baixo no centavo). Mostra a folga sobre o lance atual ou quanto ele já excede; "Inviável" quando os custos fixos superam a FIPE.
 - **Revenda e meta (popup)**: *Desconto na revenda sobre a FIPE* (carro de leilão costuma vender abaixo da tabela) e *Lucro-alvo sobre o custo total*. O lucro passa a ser medido contra `FIPE × (1 − desconto)` e o lance máximo garante a meta: `(revenda / (1 + meta) − custos fixos) / (1 + comissão)`. Reparos entram em *Custos Extras*. Com os dois em 0 nada muda.
-- **Alertas de risco**: chips com palavras de risco do texto do lote (sucata, sinistro, alagamento, danos estruturais, sem documentação, Renajud, motor, "débitos até R$ X por conta do comprador"). Frases negadas ("sem sinistro") não contam, e o aviso genérico que o Freitas repete em todos os lotes ("sinistros já ocorridos em qualquer classificação de monta") é ignorado. É um ponteiro para o edital, não um veredito.
+- **Alertas de risco**: chips com palavras de risco do texto do lote (sucata, sinistro, pequena monta, alagamento, incêndio, danos estruturais, recuperado de roubo/furto, chassi remarcado, sem documentação, Renajud, motor, "débitos até R$ X por conta do comprador"). Frases negadas ("sem sinistro") não contam, e o aviso genérico que o Freitas repete em todos os lotes ("sinistros já ocorridos em qualquer classificação de monta") é ignorado. É um ponteiro para o edital, não um veredito.
 - **Meu lote** (página de detalhe, aba do card): favoritar, **checklist de compra** (edital, débitos e restrições, vistoria, credenciamento da leiloeira, documentação, valor à vista), **lance-alvo** comparado ao lance máximo e anotações. Tudo fica só neste navegador. Os favoritos aparecem no popup.
 - **Visual "cockpit noturno"**: card escuro que se destaca na página clara do leilão, números tabulares, lucro que conta a partir de zero, anel e barras animados, chips de risco que surgem em sequência. Abas *Detalhamento dos custos* e *Meu lote* (a aba aberta é mantida quando o lance atualiza), chave *Auto* para a consulta automática, *skeleton* com brilho de carregamento e alertas com ícone e ação. Tudo respeita `prefers-reduced-motion`.
 - **Match inteligente**: normaliza acentos, entende abreviações do leilão (`VW`, `GM`, `M.BENZ`, `I/` de importado), mantém cilindrada (`1.0`) e testa as variantes mais parecidas até achar o ano do modelo (±1 ano como fallback). Procura em carros, motos e caminhões.
@@ -81,7 +106,14 @@ Ele roda os testes, gera os pacotes com a versão no `manifest.json`, cria a tag
 - `leilao-helper-X.Y.Z-firefox.xpi` + `updates.json`, com o `.xpi` assinado na AMO no canal *unlisted* quando os segredos `AMO_JWT_ISSUER` e `AMO_JWT_SECRET` existem (sem eles sai `…-firefox-unsigned.zip`, que o Firefox comum não instala);
 - envio para a Chrome Web Store, se existirem `CWS_EXTENSION_ID`, `CWS_CLIENT_ID`, `CWS_CLIENT_SECRET` e `CWS_REFRESH_TOKEN`.
 
-A tag é a fonte da versão: o `manifest.json` do repositório continua com a versão base e não recebe commit de bump. Dentro da extensão, um *service worker* consulta `api.github.com/repos/juninmd/leilao-helper/releases/latest` a cada 12 h (cache em `storage.local`, nunca quebra sem rede), marca **↑** no ícone e o popup mostra o aviso e o botão *Verificar atualizações* (aba API). Teste local do empacotamento: `pnpm build && pnpm release next && pnpm release package 1.2.3`.
+A tag é a fonte da versão: o `manifest.json` do repositório continua com a versão base e não recebe commit de bump. Dentro da extensão, um *service worker* consulta `api.github.com/repos/juninmd/leilao-helper/releases/latest` a cada 12 h (cache em `storage.local`, nunca quebra sem rede), marca **↑** no ícone e o popup mostra o aviso com:
+
+- **O que mudou**: as notas da release;
+- **Baixar**: link direto para o pacote do seu navegador (`-chrome.zip` ou `-firefox.xpi` da release);
+- **Instalar agora**: pede ao navegador para buscar a atualização na hora (Firefox com o `.xpi` assinado e Chrome Web Store). Quando o navegador baixa uma versão nova, o *service worker* recarrega a extensão na hora, sem esperar reiniciar o navegador. No Chrome sem loja, o popup explica como extrair o `.zip` e há o botão **Recarregar extensão** (aba API);
+- **Ignorar esta versão**: some o aviso e o **↑** até sair uma versão mais nova.
+
+Na aba API dá para desligar a verificação automática; *Verificar atualizações* sempre funciona. Teste local do empacotamento: `pnpm build && pnpm release next && pnpm release package 1.2.3`.
 
 ## ⚙️ Configuração (popup)
 
@@ -93,6 +125,11 @@ A tag é a fonte da versão: o `manifest.json` do repositório continua com a ve
 | Guincho | R$ 1.500,00 | Estimativa |
 | Custos extras | R$ 0,00 | |
 | Token API FIPE | — | Opcional: aumenta o limite da API FIPE v2 ([fipe.api.br](https://fipe.api.br)) |
+
+- **Taxas por site** (Custos → *Aplicar a*): comissão, despesas adm., logística e guincho próprios de um site. Campo vazio usa o padrão. O que o lote informa na página continua tendo prioridade.
+- **Sites** (aba): liga/desliga a extensão por site.
+- **Backup** (aba API): exporta e importa as configurações em `.json` (taxas, perfis por site, sites ativos). O token da FIPE não é exportado.
+- **Atualizações** (aba API): verificação automática liga/desliga.
 
 ATPV-e é fixo em R$ 40,00. O IPVA é informado em **Selecionar veículo** e só entra quando a página não indica "IPVA ... PAGO".
 
@@ -115,7 +152,7 @@ ATPV-e é fixo em R$ 40,00. O IPVA é informado em **Selecionar veículo** e só
 | `pnpm lint:ext` | `web-ext lint` do build |
 | `pnpm dev` | Firefox com web-ext |
 
-Estrutura: `src/content_script.ts` (UI nas páginas), `src/vehicle_picker.ts` + `src/combobox.ts` + `src/search.ts` (seletor de veículo), `src/fipe_service.ts` (consulta/catálogo), `src/model_match.ts` + `src/depara.ts` (match e tabelas de de-para), `src/fipe_http.ts` + `src/persistent_cache.ts` (HTTP, cache persistente e pausa no 429), `src/lib.ts` (parse e cálculo), `src/settings.ts` (storage), `src/popup.*`, `e2e/` (fixtures e testes).
+Estrutura: `src/content_script.ts` (UI nas páginas), `src/sites.ts` (perfis dos sites), `src/vehicle_text.ts` (título → marca/modelo/ano), `src/page_parse.ts` (taxas e lance no texto), `src/vehicle_picker.ts` + `src/combobox.ts` + `src/search.ts` (seletor de veículo), `src/fipe_service.ts` (consulta/catálogo), `src/model_match.ts` + `src/depara.ts` (match e tabelas de de-para), `src/fipe_http.ts` + `src/persistent_cache.ts` (HTTP, cache persistente e pausa no 429), `src/lib.ts` (parse e cálculo), `src/settings.ts` (storage), `src/popup.*`, `e2e/` (fixtures e testes).
 
 ## 🔒 Gates de CI
 
@@ -128,7 +165,7 @@ Estrutura: `src/content_script.ts` (UI nas páginas), `src/vehicle_picker.ts` + 
 
 ## ✅ Homologação
 
-Última rodada (Chromium do Playwright, headless, com a extensão carregada): **167 testes unitários passando (4 pulados) + 24 e2e** (+4 unitários e 1 e2e contra as APIs reais com `LIVE=1`). No Windows use `CHROME_PATH` apontando para o Chromium do Playwright.
+Última rodada (Chromium do Playwright, headless, com a extensão carregada): **233 testes unitários passando (4 pulados) + 32 e2e** (+4 unitários e 1 e2e contra as APIs reais com `LIVE=1`). No Windows use `CHROME_PATH` apontando para o Chromium do Playwright.
 
 **Lotes reais** (leilão 8120, lotes 3, 4 e 8, página de detalhe, APIs FIPE reais, 3 execuções completas): 87 verificações, todas OK. Cobrem lance/comissão/despesas lidos da própria página, aritmética do detalhamento e do lance máximo recalculada de forma independente, ausência de deriva em 10 s, resultado idêntico em contexto novo, seletor (pré-preenchimento, busca, teclado, categoria, Esc) em 1280 px e 375 px. Dois defeitos só apareceram aí e estão cobertos por teste: "Despesas **operacionais**" (o site usa essa palavra em alguns leilões) e a extensão ler o próprio painel como lance quando o lote não tem lances ("Aguardando lances": vale o *Lance Inicial*). Firefox: `web-ext lint` com 0 erros.
 

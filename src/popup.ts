@@ -1,5 +1,6 @@
-import { DEFAULTS, TOKEN_KEY, setStored } from './settings';
-import { renderFavorites, renderQuota, renderUpdate } from './popup_extras';
+import { cleanSiteFees, DEFAULTS, SITE_FEE_FIELDS, SITE_FEES_KEY, SiteFeeField, SiteFees, TOKEN_KEY, setStored } from './settings';
+import { bindBackup, bindUpdatePrefs, renderFavorites, renderQuota, renderSites, renderUpdate } from './popup_extras';
+import { SITES } from './sites';
 import { storageGet } from './storage';
 import { calculate } from './lib';
 
@@ -17,6 +18,44 @@ const errorMsg = document.getElementById('error') as HTMLDivElement;
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const PREVIEW_FIPE = 30000;
+
+// "Aplicar a": '' edits the global fees; a site id edits that site's overrides (empty field = use the global value).
+const profileSelect = document.getElementById('feeProfile') as HTMLSelectElement;
+const profileNote = document.getElementById('profileNote') as HTMLElement;
+let profile = '';
+let globalValues: Record<Field, number> = { ...DEFAULTS };
+let siteFees: Record<string, SiteFees> = {};
+const isSiteField = (f: Field): f is SiteFeeField => (SITE_FEE_FIELDS as readonly string[]).includes(f);
+for (const site of SITES) {
+  const option = document.createElement('option');
+  option.value = site.id;
+  option.textContent = site.name;
+  profileSelect.append(option);
+}
+
+function showProfile() {
+  profileNote.hidden = !profile;
+  for (const f of SITE_FEE_FIELDS) {
+    const own = profile ? siteFees[profile]?.[f] : undefined;
+    inputs[f].value = profile ? (own === undefined ? '' : String(own)) : String(globalValues[f]);
+    inputs[f].placeholder = profile ? `padrão: ${globalValues[f]}` : '';
+  }
+  renderPreview();
+}
+profileSelect.addEventListener('change', () => {
+  // Keep what was typed for the profile being left, unsaved edits included.
+  captureProfile();
+  profile = profileSelect.value;
+  showProfile();
+});
+
+/** Reads the four site fields into the current profile's in-memory values. */
+function captureProfile() {
+  if (!profile) { for (const f of SITE_FEE_FIELDS) globalValues[f] = readField(f); return; }
+  const own: SiteFees = {};
+  for (const f of SITE_FEE_FIELDS) if (inputs[f].value.trim() !== '') own[f] = readField(f);
+  if (Object.keys(own).length) siteFees[profile] = own; else delete siteFees[profile];
+}
 
 /** "Prévia ao vivo": the max bid these settings give a R$ 30.000 FIPE car, recomputed as the buyer types. */
 function renderPreview() {
@@ -65,12 +104,15 @@ tabs.forEach((tab, i) => {
 });
 
 async function loadSettings() {
-  const res = await storageGet<Record<string, unknown>>('sync', [...fields, TOKEN_KEY]);
+  const res = await storageGet<Record<string, unknown>>('sync', [...fields, TOKEN_KEY, SITE_FEES_KEY]);
   const result = res.ok && res.value ? res.value : {};
   for (const f of fields) {
     const value = result[f];
-    inputs[f].value = String(typeof value === 'number' && value >= 0 ? value : DEFAULTS[f]);
+    globalValues[f] = typeof value === 'number' && value >= 0 ? value : DEFAULTS[f];
+    inputs[f].value = String(globalValues[f]);
   }
+  siteFees = cleanSiteFees(result[SITE_FEES_KEY]);
+  showProfile();
   tokenInput.value = typeof result[TOKEN_KEY] === 'string' ? result[TOKEN_KEY] : '';
   rangeSyncs.forEach(sync => sync());
   renderPreview();
@@ -81,7 +123,8 @@ const MAX: Partial<Record<Field, number>> = { commissionRate: 100, resaleDiscoun
 /** Parses an input as a non-negative number (comma accepted); falls back to the default when empty/invalid. */
 function readField(f: Field): number {
   const value = parseFloat(inputs[f].value.replace(',', '.'));
-  if (!Number.isFinite(value) || value < 0) return DEFAULTS[f];
+  // In a site profile an empty site field means "use the global value".
+  if (!Number.isFinite(value) || value < 0) return profile && isSiteField(f) ? globalValues[f] : DEFAULTS[f];
   return Math.min(value, MAX[f] ?? Infinity);
 }
 
@@ -89,10 +132,15 @@ let toastTimer: number | undefined;
 
 async function saveSettings() {
   const values: Record<string, unknown> = { [TOKEN_KEY]: tokenInput.value.trim() };
+  captureProfile();
   for (const f of fields) {
+    if (profile && isSiteField(f)) { values[f] = globalValues[f]; continue; }
     values[f] = readField(f);
+    globalValues[f] = values[f] as number;
     inputs[f].value = String(values[f]);
   }
+  values[SITE_FEES_KEY] = siteFees;
+  if (profile) showProfile();
   rangeSyncs.forEach(sync => sync());
   renderPreview();
 
@@ -100,6 +148,7 @@ async function saveSettings() {
   if (res.ok) {
     errorMsg.style.display = 'none';
     void renderQuota(); // the token decides which limit applies
+    void renderSites(); // "taxas próprias" tags
     successMsg.style.display = 'block';
     window.clearTimeout(toastTimer);
     toastTimer = window.setTimeout(() => { successMsg.style.display = 'none'; }, 2200);
@@ -109,9 +158,15 @@ async function saveSettings() {
   }
 }
 
+/** In a site profile, "Restaurar Padrões" drops that site's overrides; otherwise it resets the global fees. */
 function resetDefaults() {
-  for (const f of fields) inputs[f].value = String(DEFAULTS[f]);
-  void saveSettings();
+  if (profile) {
+    delete siteFees[profile];
+    for (const f of SITE_FEE_FIELDS) inputs[f].value = '';
+  } else {
+    for (const f of fields) inputs[f].value = String(DEFAULTS[f]);
+  }
+  void saveSettings().then(() => renderSites());
 }
 
 form.addEventListener('input', renderPreview);
@@ -123,6 +178,9 @@ form.addEventListener('submit', (e) => {
 resetBtn.addEventListener('click', resetDefaults);
 
 void loadSettings();
+void renderSites();
+bindUpdatePrefs();
+bindBackup(() => { void loadSettings(); void renderSites(); });
 void renderQuota();
 void renderFavorites();
 void renderUpdate();
