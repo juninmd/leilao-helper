@@ -76,7 +76,7 @@ describe('release details', () => {
 
   it('cleans and trims notes', async () => {
     const { cleanNotes } = await import('../src/update_check');
-    expect(cleanNotes('<!-- x -->\r\n## Novidades\r\n\r\n\r\n\r\n- a')).toBe('## Novidades\n\n- a');
+    expect(cleanNotes('<!-- x -->\r\n## Novidades\r\n\r\n\r\n\r\n- **a** ([#45](https://x))')).toBe('Novidades\n\n• a (#45)');
     expect(cleanNotes('a'.repeat(2000))!.length).toBe(1501);
     expect(cleanNotes('')).toBeUndefined();
     expect(cleanNotes(42)).toBeUndefined();

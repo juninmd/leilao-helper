@@ -642,12 +642,19 @@ test('popup: no banner on the latest version; a newer release shows the banner a
   const banner = popup.locator('#updateBanner');
   await expect(banner).toBeVisible();
   await expect(banner).toContainText('Versão 9.9.0 disponível');
-  await expect(popup.locator('#updateLink')).toHaveAttribute('href', 'https://github.com/juninmd/leilao-helper/releases/tag/v9.9.0');
+  await expect(popup.locator('#updateLink')).toHaveAttribute('href', 'https://github.com/juninmd/leilao-helper/releases/download/v9.9.0/leilao-helper-9.9.0-chrome.zip');
   await expect(popup.locator('#updateStatus')).toHaveText('9.9.0 disponível');
+  await popup.locator('#updateNotesBox summary').click();
+  await expect(popup.locator('#updateNotes')).toContainText('Taxas por site');
   await shot(popup, '20-popup-atualizacao');
 
   await popup.reload(); // cached for 12 h: the banner stays without a new request
   await expect(banner).toBeVisible();
+  await popup.click('#installUpdate'); // unpacked Chrome cannot update itself: explain the manual steps
+  await expect(popup.locator('#updateMsg')).toContainText('Recarregar extensão');
+  await popup.click('#skipUpdate');
+  await expect(banner).toBeHidden();
+  await expect(popup.locator('#updateStatus')).toHaveText('9.9.0 disponível (ignorada)');
 });
 
 // 11 ─ non-matching pages are left alone
@@ -698,6 +705,7 @@ test('other sites: a lot page shows the panel under the title, with the year fro
   await panel.locator('.fipe-tab[data-tab="costs"]').click();
   await expect(panel.locator('.fipe-row', { hasText: 'Lance (Maior/Inicial)' }).locator('.fipe-value')).toHaveText('R$ 7.500,00');
   await expect(panel).toContainText('Comissão Leiloeiro (5%)');
+  await shot(page, '23-outros-sites-detalhe');
 });
 
 test('popup: per-site fees apply only on that site, and a site can be switched off', async () => {
@@ -715,6 +723,8 @@ test('popup: per-site fees apply only on that site, and a site can be switched o
   await expect(popup.locator('#commissionRate')).toHaveValue('');
   await expect(popup.locator('#commissionRate')).toHaveAttribute('placeholder', 'padrão: 5');
   await popup.fill('#commissionRate', '10');
+  await popup.fill('#adminFee', '1200');
+  await shot(popup, '24-popup-taxas-por-site');
   await popup.click('button[type="submit"]');
   await expect(popup.locator('#success')).toBeVisible();
   await panel.locator('.fipe-tab[data-tab="costs"]').click();

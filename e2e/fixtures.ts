@@ -98,7 +98,13 @@ export async function mockApis(context: BrowserContext, mode: ApiMode) {
   // Update check (popup + background): never hit the real GitHub API from tests.
   await context.route(/api\.github\.com\/repos\/juninmd\/leilao-helper\/releases\/latest/, route => {
     const tag = mode.latestRelease ?? `v${JSON.parse(readFileSync(resolve(ROOT, 'manifest.json'), 'utf8')).version}`;
-    return json(route, { tag_name: tag, html_url: `https://github.com/juninmd/leilao-helper/releases/tag/${tag}`, draft: false, prerelease: false });
+    const v = tag.replace(/^v/, '');
+    const dl = `https://github.com/juninmd/leilao-helper/releases/download/${tag}/leilao-helper-${v}`;
+    return json(route, {
+      tag_name: tag, html_url: `https://github.com/juninmd/leilao-helper/releases/tag/${tag}`, draft: false, prerelease: false,
+      body: '## Novidades\n\n- Suporte a Copart, Superbid, Sodré Santoro, Mega Leilões e outros\n- Taxas por site no popup\n\n## Correções\n\n- Lance inicial lido certo em lotes sem lances',
+      assets: [{ name: `leilao-helper-${v}-chrome.zip`, browser_download_url: `${dl}-chrome.zip` }, { name: `leilao-helper-${v}-firefox.xpi`, browser_download_url: `${dl}-firefox.xpi` }],
+    });
   });
 
   await context.route(/brasilapi\.com\.br|fipe\.parallelum\.com\.br/, async route => {

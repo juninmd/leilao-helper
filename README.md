@@ -25,7 +25,13 @@ O Freitas tem o parser mais testado (homologado em lotes reais). Nos outros site
 
 No popup, aba **Sites**, dá para desligar a extensão em qualquer um deles.
 
-![Outros sites](docs/screenshots/21-outros-sites-lista.png)
+| Lista em outro site | Lote em outro site |
+|---|---|
+| ![](docs/screenshots/21-outros-sites-lista.png) | ![](docs/screenshots/23-outros-sites-detalhe.png) |
+
+| Taxas por site | Sites ativos | Atualização |
+|---|---|---|
+| ![](docs/screenshots/24-popup-taxas-por-site.png) | ![](docs/screenshots/22-popup-sites.png) | ![](docs/screenshots/20-popup-atualizacao.png) |
 
 ![Lista de lotes](docs/screenshots/01-lista-lotes.png)
 

@@ -67,7 +67,12 @@ export function pickAssets(assets: unknown): ReleaseAssets {
 /** Release notes as plain text for the popup: no HTML comments, at most NOTES_MAX characters. */
 export function cleanNotes(body: unknown): string | undefined {
   if (typeof body !== 'string') return undefined;
-  const text = body.replace(/<!--[\s\S]*?-->/g, '').replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  const text = body.replace(/<!--[\s\S]*?-->/g, '').replace(/\r\n/g, '\n')
+    .replace(/^#{1,6}\s+/gm, '')          // "## Novidades" → "Novidades"
+    .replace(/^[ \t]*[-*][ \t]+/gm, '• ')       // bullets
+    .replace(/\*\*(.+?)\*\*/g, '$1')       // bold
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1') // links keep their text
+    .replace(/\n{3,}/g, '\n\n').trim();
   if (!text) return undefined;
   return text.length > NOTES_MAX ? `${text.slice(0, NOTES_MAX).trimEnd()}…` : text;
 }
