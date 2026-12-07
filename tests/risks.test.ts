@@ -103,3 +103,14 @@ describe('detectRisks', () => {
     expect(detectRisks('')).toEqual([]);
   });
 });
+
+describe('risks from insurer lots (Copart, Leilo, Superbid)', () => {
+  it('flags fire, minor crash, recovered theft and tampered chassis', () => {
+    const keys = (t: string) => detectRisks(t).map(r => r.key);
+    expect(keys('Veículo com danos por incêndio')).toContain('fire');
+    expect(keys('Sinistro de pequena monta')).toContain('minor-crash');
+    expect(keys('Recuperado de roubo')).toContain('theft');
+    expect(keys('Chassi remarcado')).toContain('tampered');
+    expect(keys('Sem chassi remarcado, nunca sofreu incêndio')).toEqual([]);
+  });
+});

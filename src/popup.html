@@ -19,8 +19,8 @@
     .orbit { animation: spin 9s linear infinite; transform-origin: 20px 20px; }
     h1 { font-size: 17px; font-weight: 700; }
     header p { font-size: 12px; color: var(--muted); }
-    .tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; margin: 0 18px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
-    .tab { min-height: 38px; border: 0; border-radius: 10px; background: transparent; color: var(--soft); font: inherit; font-weight: 600; cursor: pointer; transition: background .25s ease, color .25s ease; }
+    .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 18px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+    .tab { min-height: 38px; font-size: 12px; border: 0; border-radius: 10px; background: transparent; color: var(--soft); font: inherit; font-weight: 600; cursor: pointer; transition: background .25s ease, color .25s ease; }
     .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
     .tab:focus-visible, .btn:focus-visible, input:focus-visible, a:focus-visible, .fav-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     [role="tabpanel"] { padding: 16px 18px 0; display: flex; flex-direction: column; gap: 14px; animation: fade .35s var(--ease) both; }
@@ -51,7 +51,29 @@
     input[type="range"] { width: 100%; height: 28px; accent-color: var(--accent); cursor: pointer; }
     .hint { margin-top: 4px; font-size: 11px; color: var(--muted); }
     .actions { position: sticky; bottom: 0; display: flex; gap: 8px; margin-top: 4px; padding: 12px 18px 16px; background: linear-gradient(180deg, rgba(12, 16, 34, 0), var(--bg) 30%); }
-    body[data-tab="favs"] .actions { display: none; }
+    body[data-tab="favs"] .actions, body[data-tab="sites"] .actions { display: none; }
+    select { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); }
+    select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .profile-note { margin-top: 6px; font-size: 11px; color: #c9c0ff; }
+    .profile-note[hidden] { display: none; }
+    .site-list { list-style: none; display: grid; gap: 6px; }
+    .site-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+    .site-list label { margin: 0; cursor: pointer; }
+    .site-list .domain { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+    .site-list .own { font-size: 10px; font-weight: 700; padding: 3px 7px; border-radius: 99px; background: #16153a; color: #c9c0ff; border: 1px solid #3a3270; }
+    .site-list .own[hidden] { display: none; }
+    .site-list input[type="checkbox"], .check-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+    .check-row { display: flex; gap: 10px; align-items: center; }
+    .check-row label { margin: 0; cursor: pointer; }
+    .row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sites { gap: 10px; padding-bottom: 18px; }
+    .update-notes { grid-column: 1 / -1; font-size: 11px; color: var(--soft); }
+    .update-notes summary { cursor: pointer; color: #7ff0bf; font-weight: 600; }
+    .update-notes pre { margin-top: 6px; max-height: 160px; overflow: auto; white-space: pre-wrap; font: inherit; }
+    .update-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+    .update-actions button { min-height: 30px; padding: 0 10px; border: 1px solid rgba(67, 229, 160, .5); border-radius: 10px; background: transparent; color: #7ff0bf; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .update-actions button[hidden] { display: none; }
+    .update-msg { grid-column: 1 / -1; font-size: 11px; color: var(--soft); }
     .btn { flex: 1; min-height: 44px; border: 1px solid var(--line-2); border-radius: 14px; font: inherit; font-weight: 700; cursor: pointer; transition: background .2s, transform .15s; }
     .btn:active { transform: scale(.97); }
     .btn-primary { flex: 1.4; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
@@ -116,10 +138,18 @@
       <strong id="updateTitle">Nova versão disponível</strong>
       <span id="updateHow"></span>
     </div>
-    <a id="updateLink" href="https://github.com/juninmd/leilao-helper/releases/latest" target="_blank" rel="noopener noreferrer">Ver novidades</a>
+    <a id="updateLink" href="https://github.com/juninmd/leilao-helper/releases/latest" target="_blank" rel="noopener noreferrer">Baixar</a>
+    <details class="update-notes" id="updateNotesBox" hidden><summary>O que mudou</summary><pre id="updateNotes"></pre></details>
+    <div class="update-actions">
+      <button type="button" id="installUpdate">Instalar agora</button>
+      <button type="button" id="skipUpdate">Ignorar esta versão</button>
+      <button type="button" id="releasePage">Página da versão</button>
+    </div>
+    <span class="update-msg" id="updateMsg" role="status"></span>
   </div>
   <div class="tabs" role="tablist" aria-label="Seções">
     <button type="button" class="tab" role="tab" id="tab-costs" aria-controls="panel-costs" aria-selected="true">Custos</button>
+    <button type="button" class="tab" role="tab" id="tab-sites" aria-controls="panel-sites" aria-selected="false" tabindex="-1">Sites</button>
     <button type="button" class="tab" role="tab" id="tab-favs" aria-controls="panel-favs" aria-selected="false" tabindex="-1">Favoritos <span id="favCount" class="num"></span></button>
     <button type="button" class="tab" role="tab" id="tab-api" aria-controls="panel-api" aria-selected="false" tabindex="-1">API</button>
   </div>
@@ -133,6 +163,11 @@
       </div>
       <div class="section">
         <h2>Taxas do leilão</h2>
+        <div class="form-group">
+          <label for="feeProfile">Aplicar a</label>
+          <select id="feeProfile"><option value="">Todos os sites (padrão)</option></select>
+          <p class="profile-note" id="profileNote" hidden>Comissão, despesas e guincho valem só neste site. Campo vazio = usa o padrão.</p>
+        </div>
         <div class="form-group">
           <label for="commissionRate">Comissão Leiloeiro (%)</label>
           <div class="field has-post"><input type="number" id="commissionRate" step="0.01" min="0" max="100"><span class="affix post">%</span></div>
@@ -188,6 +223,26 @@
         </div>
       </div>
       <div class="section">
+        <h2>Atualizações</h2>
+        <div class="form-group check-row">
+          <input type="checkbox" id="autoUpdate">
+          <label for="autoUpdate">Verificar atualizações automaticamente (a cada 12 h, no GitHub)</label>
+        </div>
+        <div class="row-btns">
+          <button type="button" id="reloadExt" class="link-btn">Recarregar extensão</button>
+        </div>
+        <p class="hint">No Chrome sem a loja: extraia o .zip novo por cima da pasta da extensão e clique em Recarregar extensão.</p>
+      </div>
+      <div class="section">
+        <h2>Backup das configurações</h2>
+        <div class="row-btns">
+          <button type="button" id="exportSettings" class="link-btn">Exportar</button>
+          <button type="button" id="importSettings" class="link-btn">Importar</button>
+          <input type="file" id="importFile" accept="application/json,.json" hidden>
+        </div>
+        <p class="hint" id="backupHint">Taxas, perfis por site e sites ativos num arquivo .json. O token não vai junto.</p>
+      </div>
+      <div class="section">
         <h2>API FIPE</h2>
         <div class="form-group">
           <label for="fipeToken">Token API FIPE (opcional)</label>
@@ -207,6 +262,11 @@
     <div id="success" class="toast success-msg" role="status">Configurações salvas! Os cards abertos já recalcularam.</div>
     <div id="error" class="toast error-msg" role="alert">Não foi possível salvar. Tente novamente.</div>
   </form>
+  <section role="tabpanel" id="panel-sites" class="sites" aria-labelledby="tab-sites" hidden>
+    <h2 class="fav-title">Sites de leilão</h2>
+    <p class="hint">Desmarque um site para a extensão não fazer nada nele. Taxas próprias por site em Custos → Aplicar a.</p>
+    <ul id="siteList" class="site-list"></ul>
+  </section>
   <section role="tabpanel" id="panel-favs" class="favs" aria-labelledby="tab-favs" hidden>
     <h2 id="favsTitle" class="fav-title">Lotes favoritos</h2>
     <ul id="favList" class="fav-list"></ul>

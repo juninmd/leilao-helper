@@ -1,7 +1,7 @@
 {
   "name": "astral-comet",
   "version": "1.0.0",
-  "description": "Extensão Chrome/Firefox que mostra FIPE e lucro estimado nos lotes da Freitas Leiloeiro",
+  "description": "Extensão Chrome/Firefox que mostra FIPE e lucro estimado nos lotes dos principais sites de leilão do Brasil",
   "main": "dist/content_script.global.js",
   "scripts": {
     "build": "tsup",

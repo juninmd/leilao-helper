@@ -60,3 +60,60 @@ describe('checkForUpdate', () => {
     expect(await checkForUpdate({ fetchImpl: missing })).toBeNull();
   });
 });
+
+describe('release details', () => {
+  it('keeps only this repo\'s Chrome zip and Firefox xpi', async () => {
+    const { pickAssets } = await import('../src/update_check');
+    const base = 'https://github.com/juninmd/leilao-helper/releases/download/v1.2.0/';
+    expect(pickAssets([
+      { name: 'leilao-helper-1.2.0-chrome.zip', browser_download_url: `${base}leilao-helper-1.2.0-chrome.zip` },
+      { name: 'leilao-helper-1.2.0-firefox.xpi', browser_download_url: `${base}leilao-helper-1.2.0-firefox.xpi` },
+      { name: 'updates.json', browser_download_url: `${base}updates.json` },
+    ])).toEqual({ chrome: `${base}leilao-helper-1.2.0-chrome.zip`, firefox: `${base}leilao-helper-1.2.0-firefox.xpi` });
+    expect(pickAssets([{ name: 'x-chrome.zip', browser_download_url: 'https://evil.example/x-chrome.zip' }])).toEqual({});
+    expect(pickAssets(null)).toEqual({});
+  });
+
+  it('cleans and trims notes', async () => {
+    const { cleanNotes } = await import('../src/update_check');
+    expect(cleanNotes('<!-- x -->\r\n## Novidades\r\n\r\n\r\n\r\n- **a** ([#45](https://x))')).toBe('Novidades\n\n• a (#45)');
+    expect(cleanNotes('a'.repeat(2000))!.length).toBe(1501);
+    expect(cleanNotes('')).toBeUndefined();
+    expect(cleanNotes(42)).toBeUndefined();
+  });
+});
+
+describe('skipping a version and automatic checks', () => {
+  const original = globalThis.chrome;
+  let local: Record<string, unknown>;
+  let sync: Record<string, unknown>;
+  const area = (store: () => Record<string, unknown>) => ({
+    get: (keys: string[], cb: (v: unknown) => void) => cb(Object.fromEntries(keys.filter(k => k in store()).map(k => [k, store()[k]]))),
+    set: (items: Record<string, unknown>, cb: () => void) => { Object.assign(store(), items); cb(); },
+  });
+  beforeEach(() => {
+    local = {}; sync = {};
+    globalThis.chrome = { runtime: { id: 'x', getManifest: () => ({ version: '1.1.0' }) }, storage: { local: area(() => local), sync: area(() => sync) } } as unknown as typeof chrome;
+  });
+  afterEach(() => { globalThis.chrome = original; });
+
+  it('a skipped version is still available but flagged, and a newer one is not skipped', async () => {
+    const { checkForUpdate, setUpdatePrefs, getUpdatePrefs } = await import('../src/update_check');
+    expect(await getUpdatePrefs()).toEqual({ auto: true, skipped: undefined });
+    await setUpdatePrefs({ skipped: '1.2.0' });
+    const rel = (tag: string) => (async () => new Response(JSON.stringify({ tag_name: tag, html_url: 'https://github.com/juninmd/leilao-helper/releases/tag/' + tag, body: 'notas' }), { status: 200 })) as unknown as typeof fetch;
+    expect(await checkForUpdate({ force: true, fetchImpl: rel('v1.2.0') })).toMatchObject({ available: true, skipped: true, notes: 'notas' });
+    expect(await checkForUpdate({ force: true, fetchImpl: rel('v1.3.0') })).toMatchObject({ available: true, skipped: false });
+    expect((await setUpdatePrefs({ auto: false })).auto).toBe(false);
+    expect((await getUpdatePrefs()).skipped).toBe('1.2.0');
+  });
+
+  it('applyUpdate: manual where the browser cannot update the extension itself', async () => {
+    const { applyUpdate } = await import('../src/update_check');
+    expect(await applyUpdate()).toBe('manual');
+    (globalThis.chrome.runtime as unknown as { requestUpdateCheck: unknown }).requestUpdateCheck = async () => ({ status: 'update_available' });
+    expect(await applyUpdate()).toBe('installing');
+    (globalThis.chrome.runtime as unknown as { requestUpdateCheck: unknown }).requestUpdateCheck = (cb: (s: string) => void) => cb('no_update');
+    expect(await applyUpdate()).toBe('manual');
+  });
+});

@@ -1,6 +1,7 @@
 import { CalculationResult } from './types';
 
-export const CURRENCY_PATTERN = /R\$\s*[\d.]+,\d{2}/i;
+/** "R$ 1.234,56", and "R$ 12.500" as some sites print round bids. */
+export const CURRENCY_PATTERN = /R\$\s*(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{2})?/i;
 
 /** Extracts the first "R$ 1.234,56" occurrence from text. */
 export function extractCurrency(text: string): string | null {

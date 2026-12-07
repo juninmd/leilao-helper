@@ -4,7 +4,7 @@ export interface Risk { key: string; label: string; level: RiskLevel }
 // Words buyers are told to check before bidding (edital, Detran/Renajud, sinistro/sucata). Matched on
 // accent-free lowercase text. A negation up to two words before the term cancels it ("sem sinistro",
 // "nao consta restricao judicial", "sem nenhum registro de sinistro").
-const NOT = '(?<!\\b(?:sem|nao|nenhum|nenhuma|livre de)(?: [a-z]+){0,2} )';
+const NOT = '(?<!\\b(?:sem|nao|nunca|nenhum|nenhuma|livre de)(?: [a-z]+){0,2} )';
 const flag = (key: string, label: string, level: RiskLevel, body: string) => ({ key, label, level, pattern: new RegExp(`${NOT}(?:${body})`) });
 const RULES: { key: string; label: string; level: RiskLevel; pattern: RegExp }[] = [
   flag('scrap', 'Sucata / baixa definitiva', 'high', 'sucata|baixa definitiva|baixado definitivamente'),
@@ -13,6 +13,11 @@ const RULES: { key: string; label: string; level: RiskLevel; pattern: RegExp }[]
   flag('crash', 'Sinistro', 'high', 'sinistrad[oa]|sinistro\\b|(?<!\\be )sinistros\\b(?! ja ocorrid)|grande monta|media monta'),
   flag('flood', 'Alagamento', 'high', 'alagad|alagamento|enchente|inundad'),
   flag('structure', 'Danos estruturais', 'high', 'danos? estrutura'),
+  flag('fire', 'Incêndio', 'high', 'incendi|queimad[oa]|carbonizad'),
+  // Insurer lots (Copart, Leilo, Superbid): "pequena monta" is a minor crash, still worth a look; "recuperado de roubo".
+  flag('minor-crash', 'Pequena monta', 'warn', 'pequena monta'),
+  flag('theft', 'Recuperado de roubo/furto', 'warn', 'recuperad[oa] de (?:roubo|furto)|roubo/furto|furto/roubo|indenizad[oa] por (?:roubo|furto)'),
+  flag('tampered', 'Chassi/motor remarcado', 'warn', 'remarcad[oa]|adulterad[oa]'),
   { key: 'docs', label: 'Sem documentação / cadastro', level: 'warn', pattern: /sem (?:direito a )?(?:documento|documentacao|crv|crlv)|sem cadastro nos orgaos|sem emplacamento|documentacao irregular/ },
   flag('lien', 'Restrição judicial (Renajud)', 'warn', 'renajud|restricao judicial|bloqueio judicial'),
   { key: 'debts', label: 'Débitos por conta do arrematante', level: 'warn', pattern: /debitos?[^.;]{0,60}(?:por conta|responsabilidade)[^.;]{0,15}(?:arrematante|comprador)/ },
