@@ -162,6 +162,8 @@ A extensão consulta as releases deste repositório no GitHub a cada 12 horas. Q
 - **Instalar agora**: pede ao navegador a atualização na hora (Firefox e Chrome Web Store);
 - **Ignorar esta versão**: esconde o aviso até sair uma versão mais nova.
 
+**⚠️ Importante para segurança:** Manter a extensão sempre atualizada é crucial para evitar exposição a vulnerabilidades conhecidas. Como a extensão roda fora das lojas oficiais, recomendamos verificar periodicamente a [última release](https://github.com/juninmd/leilao-helper/releases/latest) ou usar o botão **Verificar atualizações** na aba API. Executar versões desatualizadas pode deixá-lo vulnerável a falhas já corrigidas nas releases subsequentes.
+
 A verificação automática pode ser desligada na aba API. O botão **Verificar atualizações** funciona sempre.
 
 ## 🌐 APIs e privacidade
