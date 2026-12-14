@@ -1,13 +1,16 @@
-import { CHECKLIST, LotStore, safeLotUrl } from './lot_store';
+import { CHECKLIST, LotRecord, LotStore, safeLotUrl, slack } from './lot_store';
+import { BID_ALERTS_KEY } from './bid_alerts';
 import { chromeBackend, readUsage } from './persistent_cache';
 import { cleanSiteFees, DISABLED_SITES_KEY, exportBackup, getDisabledSites, getToken, parseBackup, setStored, SITE_FEES_KEY } from './settings';
 import { storageGet } from './storage';
-import { SITES } from './sites';
+import { siteById, siteForHost, SITES } from './sites';
 import { applyUpdate, checkForUpdate, currentVersion, getUpdatePrefs, setUpdatePrefs, showBadge, UpdateStatus } from './update_check';
 
 // Documented FIPE v2 daily limits (fipe.api.br): 500 unauthenticated, 1.000 with the free token.
 export const DAILY_LIMIT = { anon: 500, token: 1000 };
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const brl0 = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 });
+const when = new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /** "Consultas hoje" meter: what this extension sent, so the buyer knows when a token is worth getting. */
 export async function renderQuota(): Promise<void> {
@@ -31,20 +34,49 @@ export async function renderQuota(): Promise<void> {
     : 'Contagem desta extensão; respostas já guardadas não gastam cota.';
 }
 
-/** Favorite lots saved from the lot page, with the buyer's target bid. */
+/** Favorite lots saved from the lot page: the last numbers the card computed, the target bid and the checklist. */
 export async function renderFavorites(): Promise<void> {
   const store = LotStore.fromChrome();
   const list = document.getElementById('favList');
   const empty = document.getElementById('favEmpty');
   if (!store || !list || !empty) return;
 
-  const favorites = await store.favorites();
+  const sort = (document.getElementById('favSort') as HTMLSelectElement | null)?.value ?? 'recent';
+  const favorites = sortFavorites(await store.favorites(), sort === 'slack' ? 'slack' : 'recent');
   list.replaceChildren(...favorites.map(fav => {
     const item = document.createElement('li');
     const href = safeLotUrl(fav.url);
     const title = document.createElement(href ? 'a' : 'span');
     title.textContent = fav.title || 'Lote sem título';
     if (title instanceof HTMLAnchorElement && href) { title.href = href; title.target = '_blank'; title.rel = 'noopener noreferrer'; }
+    const parts: HTMLElement[] = [title];
+    const site = fav.snap?.site ? siteById(fav.snap.site) : (href ? siteForHost(new URL(href).hostname) : null);
+    if (site || fav.snap) {
+      const line = document.createElement('span');
+      line.className = 'site';
+      line.textContent = [site?.name, fav.snap ? `calculado em ${when.format(fav.snap.at)}` : ''].filter(Boolean).join(' · ');
+      parts.push(line);
+    }
+    if (fav.snap) {
+      const snap = document.createElement('span');
+      snap.className = 'snap';
+      for (const [label, value] of [['FIPE', fav.snap.fipe], ['Lance', fav.snap.bid], ['Lance máx.', fav.snap.maxBid]] as const) {
+        const cell = document.createElement('span');
+        const b = document.createElement('b');
+        b.textContent = label === 'Lance máx.' && value <= 0 ? 'Inviável' : brl0.format(value);
+        cell.append(label, b);
+        snap.append(cell);
+      }
+      parts.push(snap);
+      const gap = slack(fav.snap);
+      const status = document.createElement('span');
+      const overTarget = fav.target > 0 && fav.snap.bid > fav.target;
+      status.className = `slack ${gap < 0 || fav.snap.maxBid <= 0 ? 'bad' : overTarget ? 'warn' : 'good'}`;
+      status.textContent = fav.snap.maxBid <= 0 ? '▼ Custos fixos acima da FIPE'
+        : gap >= 0 ? `▲ Folga de ${brl0.format(gap)}${overTarget ? ` · passou do seu alvo de ${brl0.format(fav.target)}` : ''}`
+        : `▼ Lance passou ${brl0.format(-gap)} do máximo`;
+      parts.push(status);
+    }
     const meta = document.createElement('span');
     meta.className = 'meta';
     const checked = `${fav.checks.length}/${CHECKLIST.length} itens do checklist`;
@@ -61,12 +93,28 @@ export async function renderFavorites(): Promise<void> {
     remove.textContent = 'Remover';
     remove.setAttribute('aria-label', `Remover dos favoritos: ${title.textContent}`);
     remove.addEventListener('click', () => { void store.unfavorite(fav.key).then(renderFavorites); });
-    item.append(title, meta, bar, remove);
+    item.append(...parts, meta, bar, remove);
     return item;
   }));
   empty.hidden = favorites.length > 0;
   const count = document.getElementById('favCount');
   if (count) count.textContent = favorites.length ? `· ${favorites.length}` : '';
+}
+
+/** "Maior folga" puts lots without numbers last; "Mais recentes" keeps the store's order (last saved first). */
+export function sortFavorites<T extends LotRecord>(favs: T[], by: 'recent' | 'slack'): T[] {
+  if (by === 'recent') return favs;
+  const key = (r: T) => (r.snap && r.snap.maxBid > 0 ? slack(r.snap) : -Infinity);
+  return [...favs].sort((a, b) => key(b) - key(a));
+}
+
+/** Favorites tab: sort order and the bid alert switch. */
+export function bindFavorites(): void {
+  document.getElementById('favSort')?.addEventListener('change', () => void renderFavorites());
+  const box = document.getElementById('bidAlerts') as HTMLInputElement | null;
+  if (!box) return;
+  void storageGet<Record<string, unknown>>('sync', [BID_ALERTS_KEY]).then(res => { box.checked = !(res.ok && res.value?.[BID_ALERTS_KEY] === false); });
+  box.addEventListener('change', () => { void setStored({ [BID_ALERTS_KEY]: box.checked }); });
 }
 
 const isFirefox = () => /firefox/i.test(navigator.userAgent);

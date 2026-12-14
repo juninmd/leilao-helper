@@ -5,7 +5,8 @@
   "description": "Mostra a FIPE e o lucro estimado nos lotes dos principais sites de leilão de veículos do Brasil.",
   "permissions": [
     "storage",
-    "alarms"
+    "alarms",
+    "notifications"
   ],
   "host_permissions": [
     "https://www.freitasleiloeiro.com.br/*",

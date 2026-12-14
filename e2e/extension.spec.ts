@@ -760,3 +760,82 @@ test('popup: settings backup exports the fees but never the token', async () => 
   expect(text).not.toContain('segredo');
   await expect(popup.locator('#autoUpdate')).toBeChecked();
 });
+
+test('a FIPE price that cannot be read shows an error, never "R$ 0,00" and a fake loss', async () => {
+  api.badPrice = 'indisponível';
+  const page = await open();
+  const uno = lotCard(page, 0);
+  await expect(uno).toContainText('preço ilegível');
+  await expect(uno).not.toContainText('Lucro Estimado');
+  await expect(uno).not.toContainText('Valor FIPE');
+});
+
+test('long listings only look up lots near the screen, and the rest as the buyer scrolls', async () => {
+  const tall = `<li>5% referente à comissão do leiloeiro</li><li style="height:700px;list-style:none"></li>`;
+  lots = Array.from({ length: 24 }, (_, i) => ({ ...(i % 2 ? GOL : UNO), bid: 5000 + i * 10, fees: tall }));
+  const page = await open();
+  await expect(lotCard(page, 0)).toContainText('Lucro Estimado');
+  await page.waitForTimeout(800);
+  const early = await page.locator('.fipe-helper-container').count();
+  expect(early).toBeGreaterThan(0);
+  expect(early).toBeLessThan(24);
+  for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 1500); await page.waitForTimeout(150); }
+  await expect(page.locator('.fipe-helper-container')).toHaveCount(24);
+  await expect(lotCard(page, 23)).toContainText('Lucro Estimado');
+});
+
+test('copy summary and "a leitura saiu errada?" on another site', async () => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://www.copart.com.br' });
+  await context.route(/github\.com\/juninmd\/leilao-helper\/issues\/new/, route => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>issue</p>' }));
+  const page = await open(COPART_LIST_URL);
+  const card = page.locator('[data-testid="site-lot-0"] .fipe-helper-container');
+  await expect(card).toContainText('Lucro Estimado');
+  await card.locator('.fipe-copy-btn').click();
+  await expect(card.locator('.fipe-copy-status')).toHaveText('Resumo copiado');
+  expect(page.url()).toBe(COPART_LIST_URL); // the card is a link: our buttons must not follow it
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('Fiat Uno Mille Economy 1.0 2008/2009');
+  expect(text).toContain('FIPE R$ 20.000');
+  expect(text).toContain('Lance máximo');
+  expect(text).toContain('https://www.copart.com.br/lot/1000');
+
+  const opened = context.waitForEvent('page');
+  await card.locator('.fipe-report-btn').click();
+  const issue = await opened;
+  await issue.waitForLoadState();
+  const url = new URL(issue.url());
+  expect(url.pathname).toBe('/juninmd/leilao-helper/issues/new');
+  expect(url.searchParams.get('title')).toBe('[copart.com.br] leitura errada no lote');
+  expect(url.searchParams.get('body')).toContain('Título lido: Fiat Uno Mille Economy 1.0 2008/2009');
+  expect(url.searchParams.get('body')).toContain('Lote: https://www.copart.com.br/lot/1000');
+});
+
+test('favorites from any site keep their numbers in the popup, and a bid past the line is caught', async () => {
+  const page = await open(COPART_DETAIL_URL);
+  const panel = page.locator('#fipe-detail-helper');
+  await expect(panel).toContainText('Lucro Estimado');
+  await panel.locator('.fipe-tab[data-tab="lot"]').click();
+  await panel.locator('.fipe-fav').click();
+  await panel.locator('.fipe-target').fill('10.000,00');
+  await page.waitForTimeout(700); // debounced save
+
+  const popup = await context.newPage();
+  await popup.goto(popupUrl());
+  await popup.click('#tab-favs');
+  const item = popup.locator('#favList li');
+  await expect(item).toHaveCount(1);
+  await expect(item.locator('a')).toHaveAttribute('href', COPART_DETAIL_URL);
+  await expect(item).toContainText('Copart Brasil');
+  await expect(item.locator('.snap')).toContainText('R$ 20.000');
+  await expect(item.locator('.snap')).toContainText('R$ 7.500');
+  await expect(item.locator('.slack')).toContainText('Folga de');
+  await expect(popup.locator('#bidAlerts')).toBeChecked();
+  await shot(popup, '17-popup-favoritos');
+
+  const watch = () => popup.evaluate(() => chrome.storage.local.get('astralCometBidWatch').then(v => (v.astralCometBidWatch ?? {}) as Record<string, { bid: number; overTarget: boolean; overMax: boolean }>));
+  const setBid = (text: string) => page.evaluate(t => { document.querySelector('.bid-box b')!.textContent = t; }, text);
+  await setBid('R$ 9.000,00'); // baseline while followed
+  await expect.poll(async () => Object.values(await watch())[0]?.bid).toBe(9000);
+  await setBid('R$ 15.000,00'); // past the target and the maximum (≈ R$ 14.423)
+  await expect.poll(async () => Object.values(await watch())[0]).toMatchObject({ bid: 15000, overTarget: true, overMax: true });
+});

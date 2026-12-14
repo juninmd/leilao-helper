@@ -58,7 +58,7 @@ Fora da Chrome Web Store o Chrome não atualiza a extensão sozinho. Quando sai 
 
 O **Freitas** tem o parser mais maduro, homologado em lotes reais. Nos demais sites a extensão encontra os lotes pelo **texto**: todo título que se lê como veículo vira um card, em formatos como `Fiat Uno Mille 1.0 2012/2013`, `VW - Gol 1.0 12/13`, `CHEVROLET ONIX LT - ANO 2019` ou o formato do Detran `FIAT/UNO, 08/09`. Lance (`Lance atual`, `Maior lance`, `Lance inicial`…) e taxas (`Comissão do leiloeiro: 5%`, `Taxa administrativa`, `DSAL`, `Taxa de remoção`…) são lidos do próprio lote.
 
-Os perfis desses sites foram escritos sem acesso ao HTML real de todos eles. Se um site não mostrar o card ou ler algum valor errado, abra uma issue com o link do lote.
+Os perfis desses sites foram escritos sem acesso ao HTML real de todos eles. Se um site não mostrar o card ou ler algum valor errado, abra uma issue com o link do lote. No próprio card, **A leitura saiu errada?** abre a issue já preenchida com o que a extensão leu (título, lance, taxas, versão); você revisa e envia no GitHub.
 
 A Caixa não está na lista: o portal dela vende imóveis, e os veículos da Caixa vão a leilão por leiloeiros (vários deles listados acima).
 
@@ -79,6 +79,8 @@ A Caixa não está na lista: o portal dela vende imóveis, e os veículos da Cai
 - **Alertas de risco**: chips para sucata, sinistro, pequena monta, alagamento, incêndio, recuperado de roubo, chassi remarcado, sem documentação, Renajud, débitos por conta do comprador e outros. Frases negadas ("sem sinistro") e avisos genéricos repetidos em todo lote são ignorados.
 - **Detalhamento dos custos** item a item, numa aba do card.
 - **Meu lote** (página de detalhe): favorito, checklist de compra (edital, débitos, vistoria, documentação…), lance-alvo e anotações. Fica salvo só neste navegador.
+- **Aviso de lance**: num lote favorito ou com lance-alvo, uma notificação do navegador avisa quando o lance passa do seu alvo ou do lance máximo. Vale para as abas do leilão abertas; a extensão não visita os sites sozinha. Desliga na aba Favoritos do popup.
+- **Copiar resumo**: copia FIPE, custo total, lucro, lance máximo, riscos e o link do lote num texto pronto para mandar a um sócio.
 
 | Simulador de lance | Detalhamento dos custos |
 |---|---|
@@ -135,9 +137,9 @@ Uma prévia ao vivo mostra o lance máximo de um carro de FIPE R$ 30.000 enquant
 
 **Sites.** Liga ou desliga a extensão em cada site suportado.
 
-**Favoritos.** Os lotes marcados em *Meu lote*, com o progresso do checklist.
+**Favoritos.** Os lotes marcados em *Meu lote*, de qualquer site suportado, com o último cálculo do card (FIPE, lance, lance máximo e folga), o lance-alvo e o progresso do checklist. Ordena por mais recentes ou maior folga. A chave de aviso de lance fica aqui.
 
-**API.** Token opcional da FIPE ([fipe.api.br](https://fipe.api.br)), contador da cota diária, verificação de atualizações e **Backup**: exporta e importa as configurações em `.json` (taxas, taxas por site e sites ativos). O token não entra no backup.
+**API.** Token opcional da FIPE ([fipe.api.br](https://fipe.api.br)), contador da cota diária, verificação de atualizações e **Backup**: exporta e importa as configurações em `.json` (taxas, taxas por site e sites ativos). O token fica só neste navegador (`storage.local`, sem sincronizar com a conta) e não entra no backup.
 
 ## 🧮 Como a conta é feita
 
@@ -169,6 +171,8 @@ A verificação automática pode ser desligada na aba API. O botão **Verificar 
 - **BrasilAPI** (`brasilapi.com.br/api/fipe`): marcas e modelos.
 - **FIPE API v2** (`fipe.parallelum.com.br/api/v2`): anos e preços. Sem token o limite é de 500 consultas por dia; com o token gratuito de [fipe.api.br](https://fipe.api.br) sobe para 1.000.
 - **GitHub** (`api.github.com`): só para checar se há versão nova.
+
+Numa lista de lotes, a extensão consulta a FIPE só dos lotes perto da tela (os outros quando você rola), no máximo três ao mesmo tempo, para não gastar a cota diária com lotes que você não vê.
 
 As respostas da FIPE ficam em cache local até a FIPE publicar a tabela do mês seguinte, então revisitar um lote não gasta cota. Se a API recusar por limite (429), a extensão usa a cópia guardada e pausa novas chamadas por 5 minutos.
 
@@ -209,6 +213,8 @@ O e2e usa o Chromium do Playwright. Se ele estiver em outro caminho, aponte com 
 | `src/model_match.ts`, `src/depara.ts` | Match com a FIPE e tabelas de de-para |
 | `src/fipe_service.ts`, `src/fipe_http.ts`, `src/persistent_cache.ts` | Consulta, cache e pausa no limite da API |
 | `src/lib.ts` | Cálculos puros (custo, lucro, nota, lance máximo) |
+| `src/share.ts` | Texto de *Copiar resumo* e link de *A leitura saiu errada?* |
+| `src/bid_alerts.ts` | Regra do aviso de lance (virada acima do alvo ou do máximo) |
 | `src/risks.ts`, `src/radar.ts` | Alertas de risco e radar do leilão |
 | `src/vehicle_picker.ts`, `src/combobox.ts`, `src/search.ts` | Diálogo *Selecionar veículo* |
 | `src/lot_store.ts`, `src/lot_notes.ts` | Favoritos, checklist e anotações (*Meu lote*) |

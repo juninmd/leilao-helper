@@ -36,6 +36,13 @@ describe('safeLotUrl', () => {
     expect(safeLotUrl('https://evil.com/?https://freitasleiloeiro.com.br')).toBeNull();
     expect(safeLotUrl('')).toBeNull();
   });
+  it('accepts every supported auction site, not only Freitas', () => {
+    expect(safeLotUrl('https://www.copart.com.br/lot/1234567')).toBe('https://www.copart.com.br/lot/1234567');
+    expect(safeLotUrl('https://leilao.superbid.net/oferta/9')).not.toBeNull();
+    expect(safeLotUrl('https://www.vipleiloes.com.br/evento/1')).not.toBeNull();
+    expect(safeLotUrl('https://copart.com.br.evil.com/lot/1')).toBeNull();
+    expect(safeLotUrl('http://www.copart.com.br/lot/1')).toBeNull();
+  });
 });
 
 describe('sanitize', () => {
@@ -44,6 +51,13 @@ describe('sanitize', () => {
     const r = sanitize({ fav: 'yes', target: -5, checks: ['edital', 'edital', 'bogus', 7], note: 'x'.repeat(5000), title: 9 }, base);
     expect(r).toMatchObject({ fav: false, target: 0, checks: ['edital'], title: 't' });
     expect(r.note).toHaveLength(2000);
+  });
+  it('keeps a valid snapshot and drops a broken one', () => {
+    const snap = { fipe: 30000, bid: 12000, maxBid: 20000, profit: 9000, site: 'copart', at: 5 };
+    expect(sanitize({ snap }, base).snap).toEqual(snap);
+    expect(sanitize({ snap: { ...snap, fipe: 0 } }, base).snap).toBeUndefined();
+    expect(sanitize({ snap: { ...snap, bid: 'x' } }, base).snap).toBeUndefined();
+    expect('snap' in sanitize({}, base)).toBe(false);
   });
   it('survives non-objects', () => {
     expect(sanitize(null, base)).toEqual(base);

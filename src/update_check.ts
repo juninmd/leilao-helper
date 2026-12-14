@@ -6,6 +6,9 @@ export const UPDATE_KEY = 'astralCometUpdate';
 /** Buyer's update preferences (storage.sync): automatic checks on/off and a version they chose to skip. */
 export const UPDATE_PREFS_KEY = 'astralCometUpdatePrefs';
 export const CHECK_EVERY_MS = 12 * 60 * 60 * 1000;
+/** Time of the last failed check (rate limit, 5xx, offline, bad release), so automatic checks back off instead of retrying on every popup open. */
+export const UPDATE_ATTEMPT_KEY = 'astralCometUpdateAttempt';
+export const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
 const DOWNLOAD_PREFIX = 'https://github.com/juninmd/leilao-helper/releases/download/';
 const NOTES_MAX = 1500;
 
@@ -113,22 +116,27 @@ export async function checkForUpdate(opts: { force?: boolean; now?: number; fetc
   const current = currentVersion();
   const { skipped } = await getUpdatePrefs();
   const status = (info: UpdateInfo, cur: string) => statusOf(info, cur, skipped);
-  const cached = await storageGet<Record<string, unknown>>('local', [UPDATE_KEY]);
+  const cached = await storageGet<Record<string, unknown>>('local', [UPDATE_KEY, UPDATE_ATTEMPT_KEY]);
   const prev = cached.ok ? (cached.value?.[UPDATE_KEY] as UpdateInfo | undefined) : undefined;
-  if (!opts.force && prev && typeof prev.latest === 'string' && now - prev.checkedAt < CHECK_EVERY_MS) return status(prev, current);
+  const usable = prev && typeof prev.latest === 'string' ? prev : undefined;
+  const failedAt = cached.ok ? cached.value?.[UPDATE_ATTEMPT_KEY] : undefined;
+  const fallback = () => usable ? status(usable, current) : null;
+  if (!opts.force && usable && now - usable.checkedAt < CHECK_EVERY_MS) return status(usable, current);
+  if (!opts.force && typeof failedAt === 'number' && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) return fallback();
+  const failed = async () => { await storageSet('local', { [UPDATE_ATTEMPT_KEY]: now }); return fallback(); };
 
   try {
     const res = await (opts.fetchImpl ?? fetch)(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
-    if (!res.ok) return prev ? status(prev, current) : null;
+    if (!res.ok) return await failed();
     const body = await res.json() as { tag_name?: unknown; html_url?: unknown; draft?: unknown; prerelease?: unknown; body?: unknown; assets?: unknown; published_at?: unknown };
     const latest = versionFromTag(body.tag_name);
-    if (!latest || body.draft || body.prerelease) return prev ? status(prev, current) : null;
+    if (!latest || body.draft || body.prerelease) return await failed();
     const info: UpdateInfo = { latest, url: typeof body.html_url === 'string' && body.html_url.startsWith('https://github.com/') ? body.html_url : 'https://github.com/juninmd/leilao-helper/releases/latest', checkedAt: now,
       notes: cleanNotes(body.body), assets: pickAssets(body.assets), publishedAt: typeof body.published_at === 'string' ? body.published_at : undefined };
-    await storageSet('local', { [UPDATE_KEY]: info });
+    await storageSet('local', { [UPDATE_KEY]: info, [UPDATE_ATTEMPT_KEY]: 0 });
     return status(info, current);
   } catch {
-    return prev ? status(prev, current) : null;
+    return await failed();
   }
 }
 

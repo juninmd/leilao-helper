@@ -1,5 +1,5 @@
-import { cleanSiteFees, DEFAULTS, SITE_FEE_FIELDS, SITE_FEES_KEY, SiteFeeField, SiteFees, TOKEN_KEY, setStored } from './settings';
-import { bindBackup, bindUpdatePrefs, renderFavorites, renderQuota, renderSites, renderUpdate } from './popup_extras';
+import { cleanSiteFees, DEFAULTS, SITE_FEE_FIELDS, SITE_FEES_KEY, SiteFeeField, SiteFees, getToken, setStored, setToken } from './settings';
+import { bindBackup, bindFavorites, bindUpdatePrefs, renderFavorites, renderQuota, renderSites, renderUpdate } from './popup_extras';
 import { SITES } from './sites';
 import { storageGet } from './storage';
 import { calculate } from './lib';
@@ -104,7 +104,7 @@ tabs.forEach((tab, i) => {
 });
 
 async function loadSettings() {
-  const res = await storageGet<Record<string, unknown>>('sync', [...fields, TOKEN_KEY, SITE_FEES_KEY]);
+  const res = await storageGet<Record<string, unknown>>('sync', [...fields, SITE_FEES_KEY]);
   const result = res.ok && res.value ? res.value : {};
   for (const f of fields) {
     const value = result[f];
@@ -113,7 +113,7 @@ async function loadSettings() {
   }
   siteFees = cleanSiteFees(result[SITE_FEES_KEY]);
   showProfile();
-  tokenInput.value = typeof result[TOKEN_KEY] === 'string' ? result[TOKEN_KEY] : '';
+  tokenInput.value = await getToken();
   rangeSyncs.forEach(sync => sync());
   renderPreview();
 }
@@ -131,7 +131,7 @@ function readField(f: Field): number {
 let toastTimer: number | undefined;
 
 async function saveSettings() {
-  const values: Record<string, unknown> = { [TOKEN_KEY]: tokenInput.value.trim() };
+  const values: Record<string, unknown> = {};
   captureProfile();
   for (const f of fields) {
     if (profile && isSiteField(f)) { values[f] = globalValues[f]; continue; }
@@ -144,8 +144,8 @@ async function saveSettings() {
   rangeSyncs.forEach(sync => sync());
   renderPreview();
 
-  const res = await setStored(values);
-  if (res.ok) {
+  const [res, tokenRes] = await Promise.all([setStored(values), setToken(tokenInput.value)]);
+  if (res.ok && tokenRes.ok) {
     errorMsg.style.display = 'none';
     void renderQuota(); // the token decides which limit applies
     void renderSites(); // "taxas próprias" tags
@@ -182,5 +182,6 @@ void renderSites();
 bindUpdatePrefs();
 bindBackup(() => { void loadSettings(); void renderSites(); });
 void renderQuota();
+bindFavorites();
 void renderFavorites();
 void renderUpdate();
