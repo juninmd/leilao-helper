@@ -1,4 +1,5 @@
 import { Backend, chromeBackend } from './persistent_cache';
+import { siteForHost } from './sites';
 
 // Per-lot buyer notes (favorite, target bid, due-diligence checklist), kept only in this browser (storage.local).
 export const LOT_PREFIX = 'lot:';
@@ -22,7 +23,32 @@ export interface LotRecord {
   checks: string[];
   note: string;
   savedAt: number;
+  /** Last numbers the card computed for this lot, shown in the popup without a new FIPE lookup. */
+  snap?: LotSnapshot;
 }
+
+export interface LotSnapshot {
+  fipe: number;
+  bid: number;
+  /** 0 when no bid is viable (fixed costs exceed FIPE). */
+  maxBid: number;
+  profit: number;
+  /** Site id from src/sites.ts. */
+  site: string;
+  at: number;
+}
+
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+export function sanitizeSnapshot(raw: unknown): LotSnapshot | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const r = raw as Record<string, unknown>;
+  if (!finite(r.fipe) || r.fipe <= 0 || !finite(r.bid) || r.bid < 0 || !finite(r.maxBid) || r.maxBid < 0 || !finite(r.profit) || !finite(r.at)) return undefined;
+  return { fipe: r.fipe, bid: r.bid, maxBid: r.maxBid, profit: r.profit, site: typeof r.site === 'string' ? r.site.slice(0, 40) : '', at: r.at };
+}
+
+/** Room left between the computed maximum and the current bid; negative when the bid already went past it. */
+export const slack = (snap: LotSnapshot) => snap.maxBid - snap.bid;
 
 /** Stable id of a lot from its page URL, so every visit finds the same record. */
 export function lotKey(href: string): string {
@@ -39,12 +65,11 @@ export function lotKey(href: string): string {
   }
 }
 
-/** Links shown outside the page (popup) must point at the auction site, whatever is in storage. */
+/** Links shown outside the page (popup, notifications) must point at a supported auction site, whatever is in storage. */
 export function safeLotUrl(url: string): string | null {
   try {
     const u = new URL(url);
-    const host = u.hostname;
-    return u.protocol === 'https:' && (host === 'freitasleiloeiro.com.br' || host.endsWith('.freitasleiloeiro.com.br')) ? u.href : null;
+    return u.protocol === 'https:' && siteForHost(u.hostname) ? u.href : null;
   } catch {
     return null;
   }
@@ -67,6 +92,7 @@ export function sanitize(raw: unknown, fallback: LotRecord): LotRecord {
     checks: Array.isArray(r.checks) ? [...new Set(r.checks.filter((c): c is string => typeof c === 'string' && known.has(c)))] : [],
     note: typeof r.note === 'string' ? r.note.slice(0, MAX_NOTE) : '',
     savedAt: typeof r.savedAt === 'number' ? r.savedAt : 0,
+    ...(sanitizeSnapshot(r.snap) ? { snap: sanitizeSnapshot(r.snap) } : {}),
   };
 }
 
@@ -94,6 +120,11 @@ export class LotStore {
     try {
       await this.backend.set({ [key]: { ...record, savedAt } });
     } catch { /* notes are a convenience; the page keeps working */ }
+  }
+
+  /** Records the buyer follows (favorite or a target bid): those get the popup row and bid alerts. */
+  static followed(r: LotRecord): boolean {
+    return r.fav || r.target > 0;
   }
 
   async favorites(): Promise<(LotRecord & { key: string })[]> {

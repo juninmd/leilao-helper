@@ -105,3 +105,22 @@ export async function storageSet(
     return { ok: false, error: toStorageError(err) };
   }
 }
+
+export async function storageRemove(area: StorageAreaName, keys: string[]): Promise<StorageSetResult> {
+  if (isContextInvalidated()) {
+    return { ok: false, error: new StorageError('Extension context invalidated') };
+  }
+
+  const storageArea = globalThis.chrome?.storage?.[area];
+  if (!storageArea) {
+    return { ok: false, error: new StorageError('Storage area unavailable') };
+  }
+
+  try {
+    await callStorage<void>(done => storageArea.remove(keys, () => done()), false);
+    return { ok: true };
+  } catch (err: any) {
+    console.warn(`[storageRemove] ${err?.name || 'Error'}`);
+    return { ok: false, error: toStorageError(err) };
+  }
+}

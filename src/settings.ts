@@ -1,5 +1,5 @@
 import { Fees } from './lib';
-import { storageGet, storageSet, StorageSetResult } from './storage';
+import { storageGet, storageRemove, storageSet, StorageSetResult } from './storage';
 
 export const DEFAULTS = {
   towing: 1500,
@@ -77,11 +77,27 @@ export function setStored(values: Record<string, unknown>): Promise<StorageSetRe
   return storageSet('sync', values);
 }
 
+/**
+ * The FIPE token is the buyer's secret: it lives in storage.local, never in storage.sync (which the browser copies
+ * to the account and every device). Versions up to 1.2 kept it in sync; it is moved here on first read.
+ */
 export async function getToken(): Promise<string> {
+  const local = await storageGet<Record<string, unknown>>('local', [TOKEN_KEY]);
+  const own = local.ok && local.value ? local.value[TOKEN_KEY] : undefined;
+  if (typeof own === 'string') return own.trim();
   const res = await storageGet<Record<string, unknown>>('sync', [TOKEN_KEY]);
-  if (!res.ok || !res.value) return '';
-  const token = res.value[TOKEN_KEY];
-  return typeof token === 'string' ? token.trim() : '';
+  const legacy = res.ok && res.value ? res.value[TOKEN_KEY] : undefined;
+  if (typeof legacy !== 'string') return '';
+  const token = legacy.trim();
+  if ((await storageSet('local', { [TOKEN_KEY]: token })).ok) await storageRemove('sync', [TOKEN_KEY]);
+  return token;
+}
+
+/** Saves the token locally and drops any copy an older version left in storage.sync. */
+export async function setToken(token: string): Promise<StorageSetResult> {
+  const res = await storageSet('local', { [TOKEN_KEY]: token.trim() });
+  if (res.ok) await storageRemove('sync', [TOKEN_KEY]);
+  return res;
 }
 
 export async function getDisabledSites(): Promise<string[]> {

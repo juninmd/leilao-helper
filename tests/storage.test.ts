@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { StorageError, isContextInvalidated } from '../src/storage';
-import { getSettings, getToken, DEFAULTS } from '../src/settings';
+import { getSettings, getToken, setToken, DEFAULTS, TOKEN_KEY } from '../src/settings';
 
 describe('storage.ts & settings.ts error handling', () => {
   const originalChrome = globalThis.chrome;
@@ -67,6 +67,27 @@ describe('storage.ts & settings.ts error handling', () => {
 
     const token = await getToken();
     expect(token).toBe('');
+  });
+
+  it('keeps the FIPE token in storage.local and moves an old synced copy there (#16)', async () => {
+    const local: Record<string, unknown> = {};
+    const sync: Record<string, unknown> = { [TOKEN_KEY]: ' abc ' };
+    const area = (store: Record<string, unknown>) => ({
+      get: (keys: string[], cb: (v: unknown) => void) => cb(Object.fromEntries(keys.filter(k => k in store).map(k => [k, store[k]]))),
+      set: (items: Record<string, unknown>, cb: () => void) => { Object.assign(store, items); cb(); },
+      remove: (keys: string[], cb: () => void) => { keys.forEach(k => delete store[k]); cb(); },
+    });
+    globalThis.chrome = { runtime: { id: 'test-id' }, storage: { local: area(local), sync: area(sync) } } as any;
+
+    expect(await getToken()).toBe('abc');
+    expect(local[TOKEN_KEY]).toBe('abc');
+    expect(TOKEN_KEY in sync).toBe(false);
+
+    sync[TOKEN_KEY] = 'stale';
+    expect((await setToken(' novo ')).ok).toBe(true);
+    expect(local[TOKEN_KEY]).toBe('novo');
+    expect(TOKEN_KEY in sync).toBe(false);
+    expect(await getToken()).toBe('novo');
   });
 
   it('handles backend returning undefined without hanging promise (resolves within timeout)', async () => {
