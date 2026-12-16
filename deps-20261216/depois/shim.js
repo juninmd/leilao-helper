@@ -21,7 +21,7 @@
   globalThis.chrome = {
     runtime: {
       id: 'preview', lastError: undefined,
-      getManifest: () => ({ version: '1.0.0', name: 'Astral Comet' }),
+      getManifest: () => ({ version: '1.3.0', name: 'Astral Comet' }),
       getURL: (p) => p, sendMessage: () => Promise.resolve(undefined), reload() {},
       onMessage: ev(), onUpdateAvailable: ev(),
     },
