@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Astral Comet - Configurações</title>
+  <style>
+    :root {
+      --bg: #0c1022; --surface: #11162c; --surface-2: #161c38; --line: #222846; --line-2: #2e355a;
+      --ink: #f3f5ff; --soft: #c4cae6; --muted: #9aa3c7; --accent: #9d8cff; --accent-ink: #0c1022;
+      --good: #43e5a0; --good-ink: #06281a; --bad: #ff8a65; --warn: #ffc861;
+      --ease: cubic-bezier(.2, .8, .2, 1);
+      color-scheme: dark;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; font-size: 13px; width: 360px; min-height: 480px; background: var(--bg); color: var(--ink); }
+    .num { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+    header { display: flex; align-items: center; gap: 12px; padding: 18px 18px 12px; }
+    .orbit { animation: spin 9s linear infinite; transform-origin: 20px 20px; }
+    h1 { font-size: 17px; font-weight: 700; }
+    header p { font-size: 12px; color: var(--muted); }
+    .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 18px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+    .tab { min-height: 38px; font-size: 12px; border: 0; border-radius: 10px; background: transparent; color: var(--soft); font: inherit; font-weight: 600; cursor: pointer; transition: background .25s ease, color .25s ease; }
+    .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
+    .tab:focus-visible, .btn:focus-visible, input:focus-visible, a:focus-visible, .fav-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    [role="tabpanel"] { padding: 16px 18px 0; display: flex; flex-direction: column; gap: 14px; animation: fade .35s var(--ease) both; }
+    [role="tabpanel"][hidden] { display: none; }
+    .preview { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: 18px; background: #16153a; border: 1px solid #3a3270; }
+    .preview .kicker { font-size: 10px; font-weight: 700; letter-spacing: .12em; color: #c9c0ff; }
+    .preview .line { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+    .preview .line span:first-child { font-size: 12px; color: var(--soft); }
+    .preview #previewMax { font-size: 24px; font-weight: 700; color: var(--good); transition: color .2s; }
+    .preview #previewMax.bad { color: var(--bad); }
+    .preview .sub { font-size: 11px; color: var(--soft); }
+    .section h2 { margin-bottom: 8px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .form-group { margin-bottom: 10px; }
+    .form-group:last-child { margin-bottom: 0; }
+    label { display: block; margin-bottom: 4px; font-size: 12px; font-weight: 600; }
+    .field { position: relative; }
+    .field .affix { position: absolute; top: 50%; transform: translateY(-50%); font-size: 12px; font-weight: 600; color: var(--muted); pointer-events: none; }
+    .field .affix.pre { left: 12px; }
+    .field .affix.post { right: 12px; }
+    .field.has-pre input { padding-left: 34px; }
+    .field.has-post input { padding-right: 30px; }
+    input[type="number"], input[type="text"] { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; font: inherit; font-size: 14px; background: var(--surface); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
+    input[type="number"] { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
+    input::placeholder { color: #6c769e; }
+    input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(157, 140, 255, .3); }
+    input:invalid { border-color: var(--bad); }
+    .slider-row { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 10px; align-items: center; }
+    input[type="range"] { width: 100%; height: 28px; accent-color: var(--accent); cursor: pointer; }
+    .hint { margin-top: 4px; font-size: 11px; color: var(--muted); }
+    .actions { position: sticky; bottom: 0; display: flex; gap: 8px; margin-top: 4px; padding: 12px 18px 16px; background: linear-gradient(180deg, rgba(12, 16, 34, 0), var(--bg) 30%); }
+    body[data-tab="favs"] .actions, body[data-tab="sites"] .actions { display: none; }
+    select { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; font: inherit; font-size: 13px; background: var(--surface); color: var(--ink); }
+    select:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .profile-note { margin-top: 6px; font-size: 11px; color: #c9c0ff; }
+    .profile-note[hidden] { display: none; }
+    .site-list { list-style: none; display: grid; gap: 6px; }
+    .site-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+    .site-list label { margin: 0; cursor: pointer; }
+    .site-list .domain { display: block; font-size: 11px; font-weight: 400; color: var(--muted); }
+    .site-list .own { font-size: 10px; font-weight: 700; padding: 3px 7px; border-radius: 99px; background: #16153a; color: #c9c0ff; border: 1px solid #3a3270; }
+    .site-list .own[hidden] { display: none; }
+    .site-list input[type="checkbox"], .check-row input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+    .check-row { display: flex; gap: 10px; align-items: center; }
+    .check-row label { margin: 0; cursor: pointer; }
+    .row-btns { display: flex; flex-wrap: wrap; gap: 8px; }
+    .sites { gap: 10px; padding-bottom: 18px; }
+    .update-notes { grid-column: 1 / -1; font-size: 11px; color: var(--soft); }
+    .update-notes summary { cursor: pointer; color: #7ff0bf; font-weight: 600; }
+    .update-notes pre { margin-top: 6px; max-height: 160px; overflow: auto; white-space: pre-wrap; font: inherit; }
+    .update-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+    .update-actions button { min-height: 30px; padding: 0 10px; border: 1px solid rgba(67, 229, 160, .5); border-radius: 10px; background: transparent; color: #7ff0bf; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .update-actions button[hidden] { display: none; }
+    .update-msg { grid-column: 1 / -1; font-size: 11px; color: var(--soft); }
+    .btn { flex: 1; min-height: 44px; border: 1px solid var(--line-2); border-radius: 14px; font: inherit; font-weight: 700; cursor: pointer; transition: background .2s, transform .15s; }
+    .btn:active { transform: scale(.97); }
+    .btn-primary { flex: 1.4; background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .btn-primary:hover { background: #b3a6ff; }
+    .btn-secondary { background: transparent; color: var(--ink); }
+    .btn-secondary:hover { border-color: var(--accent); }
+    .quota-card { display: flex; gap: 14px; align-items: center; padding: 14px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); }
+    .ring { position: relative; flex: none; width: 84px; height: 84px; }
+    .ring svg { width: 84px; height: 84px; transform: rotate(-90deg); }
+    .ring circle { fill: none; stroke-width: 8; }
+    .ring .bg { stroke: #1f2542; }
+    #quotaFill { --p: 0; stroke: var(--good); stroke-linecap: round; stroke-dasharray: 226.2; stroke-dashoffset: calc(226.2 * (1 - var(--p))); transition: stroke-dashoffset .8s var(--ease), stroke .3s; }
+    #quotaFill.high { stroke: var(--warn); }
+    .ring b { position: absolute; inset: 0; display: grid; place-content: center; font-size: 16px; }
+    .quota { font-size: 13px; font-weight: 600; }
+    .favs { gap: 10px; padding-bottom: 18px; }
+    .update { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; margin: 0 18px 12px; padding: 12px 14px; border-radius: 16px; background: rgba(67, 229, 160, .12); border: 1px solid rgba(67, 229, 160, .4); color: #7ff0bf; animation: fade .4s var(--ease) both; }
+    .update[hidden] { display: none; }
+    .update strong { display: block; color: var(--ink); font-size: 13px; }
+    .update span { display: block; font-size: 11px; color: var(--soft); }
+    .update a { padding: 8px 12px; border-radius: 10px; background: var(--good); color: var(--good-ink); font-weight: 700; font-size: 12px; text-decoration: none; white-space: nowrap; }
+    .version { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px 10px; margin: 14px 18px 0; font-size: 11px; color: var(--muted); }
+    body:not([data-tab="api"]) .version { display: none; }
+    .link-btn { min-height: 32px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 10px; background: transparent; color: var(--soft); font: inherit; font-weight: 600; cursor: pointer; }
+    .link-btn:hover { border-color: var(--accent); color: var(--ink); }
+    .link-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .fav-title { font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+    .fav-list { list-style: none; display: grid; gap: 8px; }
+    .fav-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 10px; padding: 12px 14px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); animation: fade .35s var(--ease) both; transition: background .2s; }
+    .fav-list li:hover { background: #141a34; }
+    .fav-list a { color: #c9c0ff; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+    .fav-list a:hover { color: #dcd6ff; text-decoration: underline; }
+    .fav-list .meta { grid-column: 1; font-size: 12px; color: var(--soft); }
+    .fav-list .bar { grid-column: 1; height: 6px; border-radius: 99px; background: #1a2040; overflow: hidden; }
+    .fav-list .bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .45s var(--ease); }
+    .fav-list .bar i.full { background: var(--good); }
+    .fav-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .fav-sort select { min-height: 36px; width: auto; font-size: 12px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .fav-list .site { grid-column: 1; font-size: 11px; color: var(--muted); }
+    .fav-list .snap { grid-column: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; font-size: 11px; color: var(--muted); }
+    .fav-list .snap b { display: block; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .fav-list .slack { grid-column: 1; font-size: 12px; font-weight: 600; }
+    .fav-list .slack.good { color: var(--good); }
+    .fav-list .slack.bad { color: var(--bad); }
+    .fav-list .slack.warn { color: var(--warn); }
+    .fav-list button { grid-row: 1 / -1; grid-column: 2; align-self: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 10px; background: transparent; color: #ffb4a0; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .fav-list button:hover { border-color: var(--bad); }
+    .empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 18px; border: 1px dashed var(--line-2); border-radius: 16px; text-align: center; color: var(--muted); }
+    .empty[hidden] { display: none; }
+    .empty strong { color: var(--ink); font-size: 14px; }
+    .toast { display: none; position: fixed; left: 18px; right: 18px; bottom: 18px; z-index: 5; padding: 14px 16px; border-radius: 14px; font-weight: 700; box-shadow: 0 16px 40px rgba(0, 0, 0, .45); align-items: center; gap: 10px; animation: toast .35s var(--ease) both; }
+    .success-msg { background: var(--good); color: var(--good-ink); }
+    .error-msg { background: var(--bad); color: #2e0e04; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+    @keyframes toast { from { opacity: 0; transform: translateY(16px) scale(.96); } to { opacity: 1; transform: none; } }
+    @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+  </style>
+</head>
+<body data-tab="costs">
+  <header>
+    <svg width="40" height="40" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17" fill="none" stroke="#2a3156" stroke-width="1.5"/><g class="orbit"><circle cx="20" cy="3" r="3" fill="#9d8cff"/></g><path d="M11 27 22 16M14 29l11-11" stroke="#43e5a0" stroke-width="2.4" stroke-linecap="round"/><circle cx="26" cy="14" r="4.5" fill="#f3f5ff"/></svg>
+    <div>
+      <h1>Astral Comet</h1>
+      <p>Leilão FIPE Helper</p>
+    </div>
+  </header>
+  <div class="update" id="updateBanner" role="status" hidden>
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
+    <div>
+      <strong id="updateTitle">Nova versão disponível</strong>
+      <span id="updateHow"></span>
+    </div>
+    <a id="updateLink" href="https://github.com/juninmd/leilao-helper/releases/latest" target="_blank" rel="noopener noreferrer">Baixar</a>
+    <details class="update-notes" id="updateNotesBox" hidden><summary>O que mudou</summary><pre id="updateNotes"></pre></details>
+    <div class="update-actions">
+      <button type="button" id="installUpdate">Instalar agora</button>
+      <button type="button" id="skipUpdate">Ignorar esta versão</button>
+      <button type="button" id="releasePage">Página da versão</button>
+    </div>
+    <span class="update-msg" id="updateMsg" role="status"></span>
+  </div>
+  <div class="tabs" role="tablist" aria-label="Seções">
+    <button type="button" class="tab" role="tab" id="tab-costs" aria-controls="panel-costs" aria-selected="true">Custos</button>
+    <button type="button" class="tab" role="tab" id="tab-sites" aria-controls="panel-sites" aria-selected="false" tabindex="-1">Sites</button>
+    <button type="button" class="tab" role="tab" id="tab-favs" aria-controls="panel-favs" aria-selected="false" tabindex="-1">Favoritos <span id="favCount" class="num"></span></button>
+    <button type="button" class="tab" role="tab" id="tab-api" aria-controls="panel-api" aria-selected="false" tabindex="-1">API</button>
+  </div>
+  <form id="config-form">
+    <div role="tabpanel" id="panel-costs" aria-labelledby="tab-costs">
+      <div class="preview" aria-live="polite">
+        <span class="kicker">PRÉVIA AO VIVO</span>
+        <span class="sub">Carro com FIPE de <span class="num">R$ 30.000,00</span>:</span>
+        <div class="line"><span>Lance máximo</span><span id="previewMax" class="num">…</span></div>
+        <span class="sub" id="previewSub"></span>
+      </div>
+      <div class="section">
+        <h2>Taxas do leilão</h2>
+        <div class="form-group">
+          <label for="feeProfile">Aplicar a</label>
+          <select id="feeProfile"><option value="">Todos os sites (padrão)</option></select>
+          <p class="profile-note" id="profileNote" hidden>Comissão, despesas e guincho valem só neste site. Campo vazio = usa o padrão.</p>
+        </div>
+        <div class="form-group">
+          <label for="commissionRate">Comissão Leiloeiro (%)</label>
+          <div class="field has-post"><input type="number" id="commissionRate" step="0.01" min="0" max="100"><span class="affix post">%</span></div>
+        </div>
+        <div class="form-group">
+          <label for="adminFee">Despesas Adm/Org/Dep (R$)</label>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="adminFee" step="0.01" min="0"></div>
+        </div>
+        <div class="form-group">
+          <label for="logisticsFee">Despesas Logística (R$)</label>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="logisticsFee" step="0.01" min="0"></div>
+          <p class="hint">Usadas só quando o lote não informa o valor.</p>
+        </div>
+      </div>
+      <div class="section">
+        <h2>Seus custos</h2>
+        <div class="form-group">
+          <label for="towing">Guincho (R$)</label>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="towing" step="0.01" min="0"></div>
+        </div>
+        <div class="form-group">
+          <label for="extraCosts">Custos Extras (R$)</label>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="extraCosts" step="0.01" min="0"></div>
+          <p class="hint">Reparos estimados, documentação e outros gastos por veículo.</p>
+        </div>
+      </div>
+      <div class="section">
+        <h2>Revenda e meta</h2>
+        <div class="form-group">
+          <label for="resaleDiscount">Desconto na revenda sobre a FIPE (%)</label>
+          <div class="slider-row">
+            <input type="range" id="resaleDiscountRange" min="0" max="50" step="1" aria-label="Desconto na revenda (deslizante)">
+            <div class="field has-post"><input type="number" id="resaleDiscount" step="0.01" min="0" max="95"><span class="affix post">%</span></div>
+          </div>
+          <p class="hint">Carro de leilão costuma revender abaixo da FIPE. 0 = usa a FIPE cheia.</p>
+        </div>
+        <div class="form-group">
+          <label for="targetMargin">Lucro-alvo sobre o custo total (%)</label>
+          <div class="slider-row">
+            <input type="range" id="targetMarginRange" min="0" max="100" step="1" aria-label="Lucro-alvo (deslizante)">
+            <div class="field has-post"><input type="number" id="targetMargin" step="0.01" min="0" max="1000"><span class="affix post">%</span></div>
+          </div>
+          <p class="hint">O lance máximo passa a garantir esse lucro. 0 = só evitar prejuízo.</p>
+        </div>
+      </div>
+    </div>
+    <div role="tabpanel" id="panel-api" aria-labelledby="tab-api" hidden>
+      <div class="quota-card">
+        <div class="ring"><svg viewBox="0 0 84 84" aria-hidden="true"><circle class="bg" cx="42" cy="42" r="36"/><circle id="quotaFill" cx="42" cy="42" r="36"/></svg><b class="num" id="quotaPct"></b></div>
+        <div>
+          <div class="quota" role="status"><span id="quotaText">Consultas hoje: …</span></div>
+          <p class="hint" id="quotaHint"></p>
+        </div>
+      </div>
+      <div class="section">
+        <h2>Atualizações</h2>
+        <div class="form-group check-row">
+          <input type="checkbox" id="autoUpdate">
+          <label for="autoUpdate">Verificar atualizações automaticamente (a cada 12 h, no GitHub)</label>
+        </div>
+        <div class="row-btns">
+          <button type="button" id="reloadExt" class="link-btn">Recarregar extensão</button>
+        </div>
+        <p class="hint">No Chrome sem a loja: extraia o .zip novo por cima da pasta da extensão e clique em Recarregar extensão.</p>
+      </div>
+      <div class="section">
+        <h2>Backup das configurações</h2>
+        <div class="row-btns">
+          <button type="button" id="exportSettings" class="link-btn">Exportar</button>
+          <button type="button" id="importSettings" class="link-btn">Importar</button>
+          <input type="file" id="importFile" accept="application/json,.json" hidden>
+        </div>
+        <p class="hint" id="backupHint">Taxas, perfis por site e sites ativos num arquivo .json. O token não vai junto.</p>
+      </div>
+      <div class="section">
+        <h2>API FIPE</h2>
+        <div class="form-group">
+          <label for="fipeToken">Token API FIPE (opcional)</label>
+          <input type="password" id="fipeToken" autocomplete="off" spellcheck="false" placeholder="fipe.api.br">
+          <p class="hint">Grátis em fipe.api.br. Dobra a cota diária de 500 para 1.000 consultas. Fica só no seu navegador.</p>
+        </div>
+      </div>
+    </div>
+    <div class="version" id="panel-version">
+      <span>Versão <b id="versionText" class="num"></b> · <span id="updateStatus" role="status"></span></span>
+      <button type="button" id="checkUpdate" class="link-btn">Verificar atualizações</button>
+    </div>
+    <div class="actions">
+      <button type="button" id="reset" class="btn btn-secondary">Restaurar Padrões</button>
+      <button type="submit" class="btn btn-primary">Salvar</button>
+    </div>
+    <div id="success" class="toast success-msg" role="status">Configurações salvas! Os cards abertos já recalcularam.</div>
+    <div id="error" class="toast error-msg" role="alert">Não foi possível salvar. Tente novamente.</div>
+  </form>
+  <section role="tabpanel" id="panel-sites" class="sites" aria-labelledby="tab-sites" hidden>
+    <h2 class="fav-title">Sites de leilão</h2>
+    <p class="hint">Desmarque um site para a extensão não fazer nada nele. Taxas próprias por site em Custos → Aplicar a.</p>
+    <ul id="siteList" class="site-list"></ul>
+  </section>
+  <section role="tabpanel" id="panel-favs" class="favs" aria-labelledby="tab-favs" hidden>
+    <div class="fav-head">
+      <h2 id="favsTitle" class="fav-title">Lotes favoritos</h2>
+      <label class="fav-sort"><span class="sr-only">Ordenar favoritos</span>
+        <select id="favSort">
+          <option value="recent">Mais recentes</option>
+          <option value="slack">Maior folga</option>
+        </select>
+      </label>
+    </div>
+    <div class="check-row">
+      <input type="checkbox" id="bidAlerts">
+      <label for="bidAlerts">Avisar quando o lance passar do meu alvo ou do lance máximo (com a aba do leilão aberta)</label>
+    </div>
+    <ul id="favList" class="fav-list"></ul>
+    <div class="empty" id="favEmpty">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg>
+      <strong>Nenhum favorito</strong>
+      <span>Abra um lote, vá em “Meu lote” e toque em Favoritar lote.</span>
+    </div>
+  </section>
+  <script src="./shim.js"></script>
+  <script src="./popup.global.js"></script>
+</body>
+</html>
