@@ -108,22 +108,29 @@ export function mountLotNotes(container: HTMLElement, store: LotStore, href: str
   };
 
   // Writes only the fields this page changed, on top of what is stored now: another tab or the popup may have
-  // changed the others since this page loaded.
+  // changed the others since this page loaded. Writes are serialized so two quick changes cannot overwrite each other.
   const touched = new Set<keyof LotRecord>();
-  const persist = async () => {
-    pending = false;
+  let writes: Promise<void> = Promise.resolve();
+  const persistNow = async () => {
     if (!record || touched.size === 0) return;
-    const mine = record;
+    const stored = await store.get(key, href, title);
+    if (!record || touched.size === 0) return;
     const fields = [...touched];
     touched.clear();
-    const merged: LotRecord = { ...(await store.get(key, href, title)), url: href, title };
-    for (const field of fields) (merged as unknown as Record<string, unknown>)[field] = mine[field];
+    const merged: LotRecord = { ...stored, url: href, title };
+    for (const field of fields) (merged as unknown as Record<string, unknown>)[field] = record[field];
     record = merged;
     syncInputs();
     const stamp = Date.now();
     ownStamps.add(stamp);
     await store.save(key, merged, stamp);
     render();
+  };
+  const persist = (): Promise<void> => {
+    pending = false;
+    if (timer !== undefined) { window.clearTimeout(timer); timer = undefined; }
+    writes = writes.then(persistNow, persistNow).catch(() => {});
+    return writes;
   };
   const later = () => { pending = true; window.clearTimeout(timer); timer = window.setTimeout(() => void persist(), SAVE_DELAY_MS); };
   const change = (patch: Partial<LotRecord>, debounce = false) => {
@@ -150,7 +157,10 @@ export function mountLotNotes(container: HTMLElement, store: LotStore, href: str
     const change = changes[key];
     if (area !== 'local' || !change || !record) return;
     const next = sanitize(change.newValue, record);
-    if (ownStamps.has(next.savedAt)) return;
+    if (ownStamps.delete(next.savedAt)) {
+      for (const stamp of ownStamps) if (stamp <= next.savedAt) ownStamps.delete(stamp);
+      return;
+    }
     record = { ...record, fav: next.fav, checks: next.checks };
     if (document.activeElement !== target) record.target = next.target;
     if (document.activeElement !== note) record.note = next.note;
