@@ -219,6 +219,7 @@ O e2e usa o Chromium do Playwright. Se ele estiver em outro caminho, aponte com 
 | `src/vehicle_picker.ts`, `src/combobox.ts`, `src/search.ts` | Diálogo *Selecionar veículo* |
 | `src/lot_store.ts`, `src/lot_notes.ts` | Favoritos, checklist e anotações (*Meu lote*) |
 | `src/settings.ts`, `src/popup.*`, `src/popup_extras.ts` | Configurações, taxas por site, sites ativos e backup |
+| `src/storage.ts` | Ponte para `chrome.storage` (callbacks e promises) e detecção de contexto invalidado |
 | `src/update_check.ts`, `src/background.ts` | Verificação de atualizações no GitHub |
 | `scripts/release*.mts` | Versão, notas e pacotes da release |
 | `tests/`, `e2e/` | Testes unitários e e2e (fixtures dos sites) |

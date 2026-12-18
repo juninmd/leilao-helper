@@ -292,12 +292,14 @@ test('picker: focus is trapped in the dialog and restored on close', async () =>
   await trigger.press('Enter');
   const modal = page.locator('.fipe-modal');
   await expect(modal.locator('.fipe-modal-submit')).toBeEnabled();
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => !!document.activeElement?.closest('.fipe-modal'))).toBe(true);
   }
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
   await expect(trigger).toBeFocused();
 });
 

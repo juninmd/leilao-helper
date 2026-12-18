@@ -32,6 +32,8 @@ export function categoryOf(key: Selection['categoryKey']): Category {
 export function showVehiclePicker(input: PickerInput, onSubmit: (selection: Selection, ipvaFee: number) => void) {
   closeActive?.();
   const previousFocus = document.activeElement as HTMLElement | null;
+  const previousOverflow = document.body.style.overflow;
+  document.body.style.overflow = 'hidden';
 
   const overlay = document.createElement('div');
   overlay.className = 'fipe-modal-overlay';
@@ -228,6 +230,7 @@ export function showVehiclePicker(input: PickerInput, onSubmit: (selection: Sele
   const close = () => {
     closeActive = null;
     overlay.remove();
+    document.body.style.overflow = previousOverflow;
     document.removeEventListener('keydown', onKeyDown);
     previousFocus?.focus?.();
   };

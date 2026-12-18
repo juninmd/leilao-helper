@@ -113,6 +113,12 @@ export async function isSiteEnabled(siteId: string): Promise<boolean> {
 /** Every setting the popup owns (not caches or lot notes), for the JSON backup. */
 export const BACKUP_KEYS = [...FEE_KEYS, AUTO_LOOKUP_KEY, DISABLED_SITES_KEY, SITE_FEES_KEY] as const;
 
+const CARD_SETTING_KEYS = new Set<string>([...FEE_KEYS, SITE_FEES_KEY, AUTO_LOOKUP_KEY, DISABLED_SITES_KEY]);
+/** Sync keys that can change a lot card; update and bid-alert prefs must not trigger a page rescan. */
+export function affectsCard(key: string): boolean {
+  return CARD_SETTING_KEYS.has(key);
+}
+
 /** Settings from a backup file, validated: unknown keys and bad values are dropped. The FIPE token is never exported. */
 export function parseBackup(json: string): Record<string, unknown> | null {
   let data: unknown;
