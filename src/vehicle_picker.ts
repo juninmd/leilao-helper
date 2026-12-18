@@ -1,3 +1,4 @@
+import { parseAmount } from './lib';
 import { Category, fipeErrorMessage, FipeService, NamedCode } from './fipe_service';
 import { createCombobox } from './combobox';
 import { getToken } from './settings';
@@ -93,7 +94,7 @@ export function showVehiclePicker(input: PickerInput, onSubmit: (selection: Sele
   /** Left rail: what is chosen so far, and which step comes next. */
   function syncSteps() {
     const year = yearSel.value ? yearSel.selectedOptions[0]?.textContent ?? '' : '';
-    const ipva = parseFloat(ipvaInput.value.replace(',', '.')) || 0;
+    const ipva = parseAmount(ipvaInput.value);
     const values: Record<string, string> = {
       category: category.label, brand: brand.value?.name ?? '', model: model.value?.name ?? '', year,
       ipva: ipva ? ipva.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }) : 'opcional',
@@ -256,7 +257,7 @@ export function showVehiclePicker(input: PickerInput, onSubmit: (selection: Sele
   cancelBtn.onclick = close;
   submitBtn.onclick = () => {
     if (!brand.value || !model.value || !yearSel.value) return;
-    const ipvaFee = parseFloat(ipvaInput.value.replace(',', '.')) || 0;
+    const ipvaFee = parseAmount(ipvaInput.value);
     onSubmit({ categoryKey: category.brasil, brandCode: brand.value.code, modelCode: model.value.code, yearCode: yearSel.value }, ipvaFee);
     close();
   };

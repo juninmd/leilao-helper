@@ -575,6 +575,19 @@ test('picker explains when to enter IPVA', async () => {
   await expect(page.locator('.fipe-modal .fipe-hint')).toContainText('edital');
 });
 
+test('picker ignores a negative IPVA instead of lowering the total cost', async () => {
+  const page = await open();
+  const uno = lotCard(page, 0);
+  await expect(uno).toContainText('R$ 10.106,00');
+  await uno.locator('.fipe-manual-btn').click();
+  const modal = page.locator('.fipe-modal');
+  await expect(modal.locator('.fipe-modal-submit')).toBeEnabled();
+  await modal.locator('#fipe-ipva').fill('-500');
+  await modal.locator('.fipe-modal-submit').click();
+  await expect(uno).toContainText('R$ 10.106,00');
+  await expect(uno).not.toContainText('IPVA (não pago)');
+});
+
 // 10c ─ deal score and bid simulator
 test('deal score and verdict; the bid simulator recomputes profit and slack, and resets', async () => {
   const page = await open();
