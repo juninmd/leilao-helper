@@ -1,7 +1,7 @@
 import { FipeError, fipeErrorMessage, FipeService } from './fipe_service';
 import { CalculationResult } from './types';
 import { bidRange, calculate, CURRENCY_PATTERN, dealScore, extractCurrency, Fees, PageFees, parseBidInput, parseCurrency } from './lib';
-import { getAutoLookupEnabled, getSettings, getToken, isSiteEnabled, setStored, AUTO_LOOKUP_KEY } from './settings';
+import { affectsCard, getAutoLookupEnabled, getSettings, getToken, isSiteEnabled, setStored, AUTO_LOOKUP_KEY } from './settings';
 import { looksLikeVehicle, ParsedVehicle, parseVehicle } from './vehicle_text';
 import { mergePageFees, parsePageFees, pickBidText } from './page_parse';
 import { selectors, siteForHost } from './sites';
@@ -1007,7 +1007,7 @@ if (window.self === window.top) {
 
     // Re-render when settings (or the auto-lookup toggle) change in the popup or another tab.
     globalThis.chrome?.storage?.onChanged?.addListener(function onChange(changes, area) {
-      if (area !== 'sync') return;
+      if (area !== 'sync' || !Object.keys(changes).some(affectsCard)) return;
       const disabled = changes.disabledSites?.newValue;
       if (SITE && Array.isArray(disabled) && disabled.includes(SITE.id)) {
         // Switched off in the popup: take our UI off the page and go idle until switched back on.
