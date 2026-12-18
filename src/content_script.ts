@@ -323,54 +323,107 @@ function paint(container: HTMLElement, view: View, bid: number, animate: boolean
   const res = getResultsContainer(container);
   const k = (key: string) => res.querySelector<HTMLElement>(`[data-k="${key}"]`);
   const simulating = bid !== view.bid;
+
+  // Render static cost structure
   setCosts(container, breakdownHtml(r));
   const cost = k('cost');
   if (cost) cost.textContent = brl.format(r.totalCost);
+
   if (!view.fipe) return r;
 
-  const s = dealScore(r, view.risks);
-  const good = r.profit > 0;
-  container.style.borderLeftColor = good ? COLOR_GOOD : COLOR_BAD;
-  res.querySelector('.fipe-hero')?.classList.toggle('negative', !good);
-  res.querySelector('.fipe-profit')?.classList.toggle('negative', !good);
-  const profit = k('profit');
+  // Render visual indicators (profit color, hero negative class)
+  renderProfitIndicator(container, r);
+
+  // Render profit count-up and percentage badge
+  renderProfitBadge(res, r, goodColorForProfit(r.profit), animate);
+
+  // Render verdict and score
+  renderVerdictAndScore(res, r, view.risks);
+
+  // Render segment widths (bid, commission, fixed costs, profit flow)
+  renderSegments(res, r);
+
+  // Render flow mark and legend
+  renderFlowMark(res, r);
+
+  // Render current bid value
+  renderCurrentBid(res, bid);
+
+  // Render simulator controls
+  renderSimulatorControls(res, simulating);
+
+  // Render maximum bid recommendation
+  renderMaxBidRecommendation(res, r, simulating);
+
+  return r;
+}
+
+/** Renders the profit count-up animation and percentage badge. */
+function renderProfitBadge(res: HTMLElement, r: CalculationResult, color: string, animate: boolean): void {
+  const profit = res.querySelector<HTMLElement>('.fipe-profit');
   if (profit) countUp(profit, r.profit, animate);
-  const pct = k('pct');
-  if (pct) { pct.textContent = `${good ? '▲' : '▼'} ${r.profitPercentage.toFixed(1).replace('.', ',')}%`; pct.classList.toggle('negative', !good); }
-  const verdict = k('verdict');
+  const pct = res.querySelector<HTMLElement>('.fipe-pct');
+  if (pct) {
+    pct.textContent = `${color === COLOR_GOOD ? '▲' : '▼'} ${r.profitPercentage.toFixed(1).replace('.', ',')}%`;
+    pct.classList.toggle('negative', r.profit <= 0);
+  }
+}
+
+/** Renders the verdict text and score UI (ring offset, aria-label, numeric score). */
+function renderVerdictAndScore(res: HTMLElement, r: CalculationResult, risks: Risk[]): void {
+  const s = dealScore(r, risks);
+  const good = r.profit > 0;
+  const verdict = res.querySelector<HTMLElement>('.fipe-verdict');
   if (verdict) verdict.textContent = s.verdict;
+
   const score = res.querySelector<HTMLElement>('.fipe-score');
   if (score) {
     score.dataset.tone = s.tone;
     score.setAttribute('aria-label', `Nota do negócio ${s.score} de 100: ${s.verdict}`);
     score.querySelector<SVGElement>('.fipe-ring')?.style.setProperty('stroke-dashoffset', (RING * (1 - s.score / 100)).toFixed(1));
-    const num = k('score');
+    const num = res.querySelector<HTMLElement>('.fipe-score-num');
     if (num) num.textContent = String(s.score);
   }
+}
 
+/** Renders segment width percentages for bid, commission, fixed costs, and profit flow. */
+function renderSegments(res: HTMLElement, r: CalculationResult): void {
   const total = Math.max(r.resaleValue, r.totalCost) || 1;
   const width = (v: number) => `${Math.max(0, (v / total) * 100).toFixed(2)}%`;
-  const seg = (name: string, v: number) => res.querySelector<HTMLElement>(`[data-seg="${name}"]`)?.style.setProperty('width', width(v));
-  seg('bid', r.bidValue);
-  seg('com', r.commission);
-  seg('fix', r.totalCost - r.bidValue - r.commission);
-  seg('profit', Math.max(0, r.profit));
-  const mark = res.querySelector<HTMLElement>('.fipe-flow-mark');
-  if (mark) { mark.hidden = good; mark.style.left = width(r.resaleValue); }
-  const legend = k('flow-profit');
-  if (legend) legend.textContent = good ? `Lucro ${brl.format(r.profit)}` : `Prejuízo ${brl.format(-r.profit)}`;
 
-  const bidOut = k('bid');
+  res.querySelector<HTMLElement>(`[data-seg="bid"]`)?.style.setProperty('width', width(r.bidValue));
+  res.querySelector<HTMLElement>(`[data-seg="com"]`)?.style.setProperty('width', width(r.commission));
+  res.querySelector<HTMLElement>(`[data-seg="fix"]`)?.style.setProperty('width', width(r.totalCost - r.bidValue - r.commission));
+  res.querySelector<HTMLElement>(`[data-seg="profit"]`)?.style.setProperty('width', width(Math.max(0, r.profit)));
+}
+
+/** Renders the flow mark visibility and position based on profit direction. */
+function renderFlowMark(res: HTMLElement, r: CalculationResult): void {
+  const good = r.profit > 0;
+  const mark = res.querySelector<HTMLElement>('.fipe-flow-mark');
+  if (mark) { mark.hidden = good; mark.style.left = `${Math.max(0, (r.resaleValue / (Math.max(r.resaleValue, r.totalCost) || 1)) * 100).toFixed(2)}%`; }
+}
+
+/** Renders the current bid value in the results. */
+function renderCurrentBid(res: HTMLElement, bid: number): void {
+  const bidOut = res.querySelector<HTMLElement>('.fipe-bid');
   if (bidOut) bidOut.textContent = brl.format(bid);
+}
+
+/** Renders the simulator controls (active class, reset button visibility). */
+function renderSimulatorControls(res: HTMLElement, simulating: boolean): void {
   res.querySelector<HTMLElement>('.fipe-sim')?.classList.toggle('active', simulating);
   const reset = res.querySelector<HTMLButtonElement>('.fipe-sim-reset');
   if (reset) reset.hidden = !simulating;
+}
+
+/** Renders the maximum bid recommendation with appropriate color class. */
+function renderMaxBidRecommendation(res: HTMLElement, r: CalculationResult, simulating: boolean): void {
   const maxBox = res.querySelector<HTMLElement>('.fipe-maxbid');
   if (maxBox) {
     maxBox.innerHTML = maxBidInner(r, simulating);
     maxBox.classList.toggle('negative', r.maxBid <= 0 || r.maxBid < r.bidValue);
   }
-  return r;
 }
 
 function simulatorHtml(r: CalculationResult): string {
@@ -585,7 +638,6 @@ async function renderEvaluation(container: HTMLElement, ctx: LotContext, overrid
       getResultsContainer(container).insertAdjacentHTML('afterbegin', fipeData
         ? alertHtml(ICON.notFound, `A FIPE devolveu um preço ilegível para ${what}`, 'Escolha o veículo de novo ou tente mais tarde.', pick)
         : alertHtml(ICON.notFound, `FIPE não encontrada para ${what}`, 'Escolha o veículo uma vez; a escolha fica guardada para este lote.', pick));
-      bindPick();
       reportRadar(container, ctx, { profit: null, score: null, risks });
       return;
     }
