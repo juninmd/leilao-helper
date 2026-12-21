@@ -83,7 +83,7 @@ describe('QA sweep (Dec 2026)', () => {
   });
 
   it('a daily yard fee is not the logistics cost', () => {
-    for (const t of ['Taxa de pátio R$ 60,00 por dia', 'Taxa de pátio R$ 60,00/dia', 'taxa de guarda R$ 45,00 (diária)', 'Taxa de pátio: R$ 60 por dia'])
+    for (const t of ['Taxa de pátio R$ 60,00 por dia', 'Taxa de pátio R$ 60,00/dia', 'taxa de guarda R$ 45,00 (diária)', 'Taxa de pátio: R$ 60 por dia', 'Taxa de pátio R$ 60,00 à diária', 'Taxa de guarda R$ 45,00 por diária', 'Despesas de logística no valor de R$ 80,00 por dia'])
       expect(parsePageFees(t).logisticsFee, t).toBeUndefined();
     expect(parsePageFees('Taxa de pátio R$ 600,00').logisticsFee).toBe(600);
     expect(parsePageFees('Taxa de remoção R$ 1.200,00; diárias por conta do arrematante').logisticsFee).toBe(1200);

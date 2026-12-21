@@ -14,10 +14,12 @@ const ADMIN = [
   new RegExp(`(?:taxa|tarifa|despesas?) (?:administrativas?|de administra[çc][ãa]o|operacion(?:al|ais)|de leil[ãa]o)[^\\d;]{0,40}?(${MONEY})`, 'i'),
   new RegExp(`\\bDSAL\\b[^\\d;]{0,60}?(${MONEY})`, 'i'),
 ];
+// After the amount: "/dia", "por dia", "ao dia", "à diária", "(diária)", "por diária". Whole amount only, no backtracking into ",00".
+const NOT_DAILY = '(?![\\d,])(?!\\s*(?:\\/|por|ao|[àa])\\s*(?:dia\\b|\\(?di[áa]ri)|\\s*\\(?di[áa]ri)';
 const LOGISTICS = [
-  new RegExp(`Despesas de log[íi]stica[^,]*?no valor de\\s*(${MONEY})`, 'i'),
+  new RegExp(`Despesas de log[íi]stica[^,]*?no valor de\\s*(${MONEY})${NOT_DAILY}`, 'i'),
   // A daily yard fee ("Taxa de pátio R$ 60,00 por dia") is not the lot's logistics cost: the settings value stays.
-  new RegExp(`(?:taxa|despesas?) de (?:log[íi]stica|remo[çc][ãa]o|p[áa]tio|guarda)[^\\d;]{0,40}?(${MONEY})(?![\\d,])(?!\\s*(?:\\/|por|ao)\\s*dia|\\s*\\(?di[áa]ri)`, 'i'),
+  new RegExp(`(?:taxa|despesas?) de (?:log[íi]stica|remo[çc][ãa]o|p[áa]tio|guarda)[^\\d;]{0,40}?(${MONEY})${NOT_DAILY}`, 'i'),
 ];
 const IPVA_PAID = /IPVA\s*(?:\d{4}\s*)?[:\-–]?\s*(?:est[áa]\s*|j[áa]\s*)?PAGO/i;
 
