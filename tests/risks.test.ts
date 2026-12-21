@@ -119,6 +119,6 @@ describe('mechanics and keys (QA sweep, Dec 2026)', () => {
   const keys = (t: string) => detectRisks(t).map(r => r.key);
   it.each(['Motor não funciona', 'motor nao pega', 'Veículo não dá partida', 'moto não pega', 'Sem partida'])('%s → engine', t => expect(keys(t)).toContain('engine'));
   it.each(['Veículo sem chave', 'Vendido sem as chaves', 'SEM CHAVE'])('%s → keys', t => expect(keys(t)).toContain('keys'));
-  it('the spare key alone is not a red flag', () => expect(keys('Sem chave reserva')).toEqual([]));
+  it.each(['Sem chave reserva', 'Sem chave de reserva'])('the spare key alone is not a red flag: %s', t => expect(keys(t)).toEqual([]));
   it('"ar condicionado não funciona" is not the engine', () => expect(keys('Ar condicionado não funciona')).toEqual([]));
 });
