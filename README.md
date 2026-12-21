@@ -257,8 +257,9 @@ A tag é a fonte da versão: não faça commit de bump no `manifest.json`. Para 
 |---|---|
 | `ci.yml` | Typecheck, testes unitários, build, `web-ext lint` e e2e no Chromium |
 | `validate.yml` | Validação do PR e auditoria de dependências (nível `high` bloqueia) |
-| `security.yml` | Gitleaks |
+| `security.yml` | Gitleaks no histórico git (push) |
 | `sast.yml` | Análise estática (Semgrep), por enquanto só como relatório |
+| `comments-scan.yml` | Gitleaks + TruffleHog em issues, PRs, reviews e comentários |
 | `release.yml` | Versão, pacotes e release a cada push no `master` |
 
 ---
