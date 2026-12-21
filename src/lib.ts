@@ -30,6 +30,22 @@ export function parseAmount(text: string): number {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
+/**
+ * A number typed in a settings field, read the Brazilian way: "1.500" and "1.500,50" are thousands, "5,5" and "5.5"
+ * are decimals, "R$" and "%" are ignored. Null when empty, NaN when it is not a number. Negative values are kept so the
+ * form can reject them instead of silently using something else.
+ */
+export function parseDecimalInput(text: string): number | null {
+  const t = text.replace(/R\$|%|\s/gi, '');
+  if (!t) return null;
+  const sign = t.startsWith('-') ? -1 : 1;
+  const body = t.replace(/^[-+]/, '');
+  let normalized: string | null = null;
+  if (/^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d+)?$/.test(body)) normalized = body.replace(/\./g, '').replace(',', '.');
+  else if (/^\d+(?:\.\d+)?$/.test(body)) normalized = body;
+  return normalized === null ? NaN : sign * parseFloat(normalized);
+}
+
 /** The value of the auction's bid input: "12.500,00", "12500.00" and "12500" are all 12500. Invalid or negative text is 0. */
 export function parseBidInput(value: string): number {
   return parseAmount(value);

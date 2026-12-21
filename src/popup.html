@@ -43,7 +43,7 @@
     .field.has-pre input { padding-left: 34px; }
     .field.has-post input { padding-right: 30px; }
     input[type="number"], input[type="text"] { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; font: inherit; font-size: 14px; background: var(--surface); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
-    input[type="number"] { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
+    input[type="number"], input[inputmode="decimal"] { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
     input::placeholder { color: #6c769e; }
     input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(157, 140, 255, .3); }
     input:invalid { border-color: var(--bad); }
@@ -180,15 +180,15 @@
         </div>
         <div class="form-group">
           <label for="commissionRate">Comissão Leiloeiro (%)</label>
-          <div class="field has-post"><input type="number" id="commissionRate" step="0.01" min="0" max="100"><span class="affix post">%</span></div>
+          <div class="field has-post"><input type="text" inputmode="decimal" autocomplete="off" id="commissionRate"><span class="affix post">%</span></div>
         </div>
         <div class="form-group">
           <label for="adminFee">Despesas Adm/Org/Dep (R$)</label>
-          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="adminFee" step="0.01" min="0"></div>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="text" inputmode="decimal" autocomplete="off" id="adminFee"></div>
         </div>
         <div class="form-group">
           <label for="logisticsFee">Despesas Logística (R$)</label>
-          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="logisticsFee" step="0.01" min="0"></div>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="text" inputmode="decimal" autocomplete="off" id="logisticsFee"></div>
           <p class="hint">Usadas só quando o lote não informa o valor.</p>
         </div>
       </div>
@@ -196,11 +196,11 @@
         <h2>Seus custos</h2>
         <div class="form-group">
           <label for="towing">Guincho (R$)</label>
-          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="towing" step="0.01" min="0"></div>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="text" inputmode="decimal" autocomplete="off" id="towing"></div>
         </div>
         <div class="form-group">
           <label for="extraCosts">Custos Extras (R$)</label>
-          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="extraCosts" step="0.01" min="0"></div>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="text" inputmode="decimal" autocomplete="off" id="extraCosts"></div>
           <p class="hint">Reparos estimados, documentação e outros gastos por veículo.</p>
         </div>
       </div>
@@ -210,7 +210,7 @@
           <label for="resaleDiscount">Desconto na revenda sobre a FIPE (%)</label>
           <div class="slider-row">
             <input type="range" id="resaleDiscountRange" min="0" max="50" step="1" aria-label="Desconto na revenda (deslizante)">
-            <div class="field has-post"><input type="number" id="resaleDiscount" step="0.01" min="0" max="95"><span class="affix post">%</span></div>
+            <div class="field has-post"><input type="text" inputmode="decimal" autocomplete="off" id="resaleDiscount"><span class="affix post">%</span></div>
           </div>
           <p class="hint">Carro de leilão costuma revender abaixo da FIPE. 0 = usa a FIPE cheia.</p>
         </div>
@@ -218,7 +218,7 @@
           <label for="targetMargin">Lucro-alvo sobre o custo total (%)</label>
           <div class="slider-row">
             <input type="range" id="targetMarginRange" min="0" max="100" step="1" aria-label="Lucro-alvo (deslizante)">
-            <div class="field has-post"><input type="number" id="targetMargin" step="0.01" min="0" max="1000"><span class="affix post">%</span></div>
+            <div class="field has-post"><input type="text" inputmode="decimal" autocomplete="off" id="targetMargin"><span class="affix post">%</span></div>
           </div>
           <p class="hint">O lance máximo passa a garantir esse lucro. 0 = só evitar prejuízo.</p>
         </div>

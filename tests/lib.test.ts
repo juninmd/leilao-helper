@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bidRange, calculate, dealScore, expandYear, parseAmount, parseBidInput, parseCurrency, parseDescription } from '../src/lib';
+import { bidRange, calculate, dealScore, expandYear, parseAmount, parseBidInput, parseCurrency, parseDescription, parseDecimalInput } from '../src/lib';
 import { Fees } from '../src/lib';
 
 const fees: Fees = { towing: 1500, extraCosts: 0, adminFee: 1900, logisticsFee: 1416, atpvFee: 40, commissionRate: 0.05, ipvaFee: 0 };
@@ -180,5 +180,19 @@ describe('bidRange', () => {
 
   it('keeps a usable range when there is no bid nor maximum', () => {
     expect(bidRange(0, 0)).toEqual({ min: 0, max: 1500, step: 50 });
+  });
+});
+
+describe('parseDecimalInput (popup fields, typed the Brazilian way)', () => {
+  it.each([
+    ['1.500', 1500], ['1.500,50', 1500.5], ['12.345.678', 12345678], ['1500', 1500], ['1500.5', 1500.5],
+    ['5,5', 5.5], ['5.5', 5.5], ['0', 0], ['R$ 1.900,00', 1900], ['7,5 %', 7.5], [' 10 ', 10],
+  ])('%s → %s', (text, value) => expect(parseDecimalInput(text)).toBe(value));
+
+  it('keeps negatives so the form can reject them', () => expect(parseDecimalInput('-5')).toBe(-5));
+  it('is null when empty and NaN when not a number', () => {
+    expect(parseDecimalInput('')).toBeNull();
+    expect(parseDecimalInput('   ')).toBeNull();
+    for (const t of ['abc', '1,5,0', '1.50.0', '25k', '1.5.']) expect(parseDecimalInput(t)).toBeNaN();
   });
 });

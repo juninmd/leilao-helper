@@ -407,9 +407,9 @@ test('popup: defaults, save, persistence, reset, invalid input; settings reach t
   await popup.setViewportSize({ width: 360, height: 640 });
   await popup.goto(popupUrl());
   await expect(popup.locator('#commissionRate')).toHaveValue('5');
-  await expect(popup.locator('#adminFee')).toHaveValue('1900');
-  await expect(popup.locator('#logisticsFee')).toHaveValue('1416');
-  await expect(popup.locator('#towing')).toHaveValue('1500');
+  await expect(popup.locator('#adminFee')).toHaveValue('1.900');
+  await expect(popup.locator('#logisticsFee')).toHaveValue('1.416');
+  await expect(popup.locator('#towing')).toHaveValue('1.500');
   await expect(popup.locator('#extraCosts')).toHaveValue('0');
   await shot(popup, '08-popup-config');
 
@@ -422,34 +422,64 @@ test('popup: defaults, save, persistence, reset, invalid input; settings reach t
 
   await popup.fill('#towing', '2000');
   await popup.fill('#commissionRate', '10');
-  await popup.fill('#extraCosts', '-5');          // browser validation (min=0) blocks the submit
+  await popup.fill('#extraCosts', '-5');          // a negative value blocks the submit
   await popup.click('button[type="submit"]');
   await expect(popup.locator('#success')).toBeHidden();
-  expect(await popup.locator('#extraCosts').evaluate((e: HTMLInputElement) => e.validity.rangeUnderflow)).toBe(true);
+  expect(await popup.locator('#extraCosts').evaluate((e: HTMLInputElement) => e.validationMessage)).toBe('Use um valor positivo.');
   await popup.fill('#extraCosts', '');             // empty → default 0
   await popup.fill('#adminFee', '');               // empty → default
   await popup.click('button[type="submit"]');
   await expect(popup.locator('#success')).toBeVisible();
   await shot(popup, '09-popup-salvo');
   await expect(popup.locator('#extraCosts')).toHaveValue('0');
-  await expect(popup.locator('#adminFee')).toHaveValue('1900');
+  await expect(popup.locator('#adminFee')).toHaveValue('1.900');
   // live update on the already-open lot page: 5000 + 500 + 1900 + 1416 + 0 + 40 + 2000 = 10856
   await expect(lotCard(page, 0)).toContainText('R$ 10.856,00');
   await expect(lotCard(page, 0)).toContainText('Comissão Leiloeiro (10%)');
 
   await popup.reload();
-  await expect(popup.locator('#towing')).toHaveValue('2000');
+  await expect(popup.locator('#towing')).toHaveValue('2.000');
   await expect(popup.locator('#commissionRate')).toHaveValue('10');
 
   await popup.click('#reset');
-  await expect(popup.locator('#towing')).toHaveValue('1500');
+  await expect(popup.locator('#towing')).toHaveValue('1.500');
   await expect(popup.locator('#commissionRate')).toHaveValue('5');
   await expect(lotCard(page, 0)).toContainText('R$ 10.106,00');
 
-  await popup.fill('#commissionRate', '250');      // max=100 → browser validation blocks the submit
+  await popup.fill('#commissionRate', '250');      // over 100% blocks the submit
   await popup.click('button[type="submit"]');
   await expect(popup.locator('#success')).toBeHidden();
-  expect(await popup.locator('#commissionRate').evaluate((e: HTMLInputElement) => e.validity.rangeOverflow)).toBe(true);
+  expect(await popup.locator('#commissionRate').evaluate((e: HTMLInputElement) => e.validationMessage)).toBe('O máximo é 100.');
+});
+
+// 10a ─ QA sweep: fees typed the Brazilian way
+test('popup: "1.500" is mil e quinhentos and "5,5" is cinco e meio; text that is not a number blocks the save', async () => {
+  const popup = await context.newPage();
+  await popup.setViewportSize({ width: 360, height: 640 });
+  await popup.goto(popupUrl());
+  await popup.locator('#adminFee').fill('');
+  await popup.locator('#adminFee').pressSequentially('1.500');
+  await popup.locator('#commissionRate').fill('');
+  await popup.locator('#commissionRate').pressSequentially('5,5');
+  await popup.locator('#towing').fill('1.200,50');
+  await popup.click('button[type="submit"]');
+  await expect(popup.locator('#success')).toBeVisible();
+  await popup.reload();
+  await expect(popup.locator('#adminFee')).toHaveValue('1.500');
+  await expect(popup.locator('#commissionRate')).toHaveValue('5,5');
+  await expect(popup.locator('#towing')).toHaveValue('1.200,5');
+
+  lots = [{ desc: UNO.desc, bid: 5000, fees: '' }];
+  const page = await open();
+  // 5000 + 275 (5,5%) + 1500 + 1416 + 40 + 1200,50 = 9431,50
+  await expect(lotCard(page, 0)).toContainText('R$ 9.431,50');
+  await expect(lotCard(page, 0)).toContainText('Comissão Leiloeiro (5,5%)');
+
+  await popup.fill('#extraCosts', 'mil');
+  await popup.click('button[type="submit"]');
+  await expect(popup.locator('#success')).toBeHidden();
+  expect(await popup.locator('#extraCosts').evaluate((e: HTMLInputElement) => e.validationMessage)).toContain('Digite só números');
+  await shot(popup, '25-popup-valor-invalido');
 });
 
 // 10b ─ buyer tools
@@ -721,6 +751,23 @@ test('other sites: a lot page shows the panel under the title, with the year fro
   await expect(panel.locator('.fipe-row', { hasText: 'Lance (Maior/Inicial)' }).locator('.fipe-value')).toHaveText('R$ 7.500,00');
   await expect(panel).toContainText('Comissão Leiloeiro (5%)');
   await shot(page, '23-outros-sites-detalhe');
+});
+
+// QA sweep: lot text that used to give wrong numbers
+test('other sites: the appraisal and a R$ 0,00 bid are never the bid; a daily yard fee is not logistics; IPVA "2025: PAGO", no key and a dead engine are read', async () => {
+  siteDetail = {
+    title: 'FIAT UNO MILLE ECONOMY 1.0', bid: 0,
+    extra: '<p>Valor de avaliação: R$ 40.000,00 · Lance inicial: R$ 6.000,00</p><p>IPVA 2025: PAGO. Taxa de pátio R$ 60,00 por dia. Veículo sem chave, motor não funciona.</p>',
+  };
+  const page = await open(COPART_DETAIL_URL);
+  const panel = page.locator('#fipe-detail-helper');
+  await expect(panel).toContainText('Lucro Estimado');
+  await expect(panel.locator('.fipe-risk')).toHaveText(['Mecânica comprometida', 'Sem chave']);
+  await panel.locator('.fipe-tab[data-tab="costs"]').click();
+  const row = (label: string) => panel.locator('.fipe-row', { hasText: label }).locator('.fipe-value');
+  await expect(row('Lance (Maior/Inicial)')).toHaveText('R$ 6.000,00');
+  await expect(row('Despesas Logística')).toHaveText('R$ 1.416,00');
+  await shot(page, '26-lote-avaliacao-e-riscos');
 });
 
 test('popup: per-site fees apply only on that site, and a site can be switched off', async () => {
