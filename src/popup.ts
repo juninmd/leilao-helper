@@ -2,7 +2,7 @@ import { cleanSiteFees, DEFAULTS, SITE_FEE_FIELDS, SITE_FEES_KEY, SiteFeeField, 
 import { bindBackup, bindFavorites, bindUpdatePrefs, renderFavorites, renderQuota, renderSites, renderUpdate } from './popup_extras';
 import { SITES } from './sites';
 import { storageGet } from './storage';
-import { calculate } from './lib';
+import { calculate, parseDecimalInput } from './lib';
 
 const fields = ['commissionRate', 'adminFee', 'logisticsFee', 'towing', 'extraCosts', 'resaleDiscount', 'targetMargin'] as const;
 type Field = typeof fields[number];
@@ -17,6 +17,9 @@ const successMsg = document.getElementById('success') as HTMLDivElement;
 const errorMsg = document.getElementById('error') as HTMLDivElement;
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const brNumber = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
+/** How a stored number shows in a field: "1.900", "5,5" (read back by parseDecimalInput). */
+const fmt = (n: number) => brNumber.format(n);
 const PREVIEW_FIPE = 30000;
 
 // "Aplicar a": '' edits the global fees; a site id edits that site's overrides (empty field = use the global value).
@@ -37,8 +40,8 @@ function showProfile() {
   profileNote.hidden = !profile;
   for (const f of SITE_FEE_FIELDS) {
     const own = profile ? siteFees[profile]?.[f] : undefined;
-    inputs[f].value = profile ? (own === undefined ? '' : String(own)) : String(globalValues[f]);
-    inputs[f].placeholder = profile ? `padrão: ${globalValues[f]}` : '';
+    inputs[f].value = profile ? (own === undefined ? '' : fmt(own)) : fmt(globalValues[f]);
+    inputs[f].placeholder = profile ? `padrão: ${fmt(globalValues[f])}` : '';
   }
   renderPreview();
 }
@@ -109,7 +112,7 @@ async function loadSettings() {
   for (const f of fields) {
     const value = result[f];
     globalValues[f] = typeof value === 'number' && value >= 0 ? value : DEFAULTS[f];
-    inputs[f].value = String(globalValues[f]);
+    inputs[f].value = fmt(globalValues[f]);
   }
   siteFees = cleanSiteFees(result[SITE_FEES_KEY]);
   showProfile();
@@ -120,13 +123,30 @@ async function loadSettings() {
 
 const MAX: Partial<Record<Field, number>> = { commissionRate: 100, resaleDiscount: 95, targetMargin: 1000 };
 
-/** Parses an input as a non-negative number (comma accepted); falls back to the default when empty/invalid. */
+/** Parses an input the Brazilian way ("1.500" = mil e quinhentos, "5,5" = cinco e meio); falls back to the default when empty/invalid. */
 function readField(f: Field): number {
-  const value = parseFloat(inputs[f].value.replace(',', '.'));
+  const value = parseDecimalInput(inputs[f].value) ?? NaN;
   // In a site profile an empty site field means "use the global value".
   if (!Number.isFinite(value) || value < 0) return profile && isSiteField(f) ? globalValues[f] : DEFAULTS[f];
   return Math.min(value, MAX[f] ?? Infinity);
 }
+
+/** The field's problem in words, or '' when it is fine (empty is fine: it means the default). */
+function fieldError(f: Field): string {
+  const value = parseDecimalInput(inputs[f].value);
+  if (value === null) return '';
+  if (Number.isNaN(value)) return 'Digite só números, por exemplo 1.500,00 ou 5,5.';
+  if (value < 0) return 'Use um valor positivo.';
+  const max = MAX[f];
+  if (max !== undefined && value > max) return `O máximo é ${brNumber.format(max)}.`;
+  return '';
+}
+
+/** Marks invalid fields (the browser then blocks the submit and shows the message). */
+function validateFields() {
+  for (const f of fields) inputs[f].setCustomValidity(fieldError(f));
+}
+for (const f of fields) inputs[f].addEventListener('input', () => inputs[f].setCustomValidity(fieldError(f)));
 
 let toastTimer: number | undefined;
 
@@ -137,7 +157,7 @@ async function saveSettings() {
     if (profile && isSiteField(f)) { values[f] = globalValues[f]; continue; }
     values[f] = readField(f);
     globalValues[f] = values[f] as number;
-    inputs[f].value = String(values[f]);
+    inputs[f].value = fmt(values[f] as number);
   }
   values[SITE_FEES_KEY] = siteFees;
   if (profile) showProfile();
@@ -164,12 +184,14 @@ function resetDefaults() {
     delete siteFees[profile];
     for (const f of SITE_FEE_FIELDS) inputs[f].value = '';
   } else {
-    for (const f of fields) inputs[f].value = String(DEFAULTS[f]);
+    for (const f of fields) inputs[f].value = fmt(DEFAULTS[f]);
   }
   void saveSettings().then(() => renderSites());
 }
 
 form.addEventListener('input', renderPreview);
+// Runs before the browser's own validation, so a typed "-5" or "abc" blocks the submit like an out-of-range number would.
+form.querySelector('button[type="submit"]')?.addEventListener('click', validateFields);
 form.addEventListener('submit', (e) => {
   e.preventDefault();
   void saveSettings();

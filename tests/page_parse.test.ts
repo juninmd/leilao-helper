@@ -73,3 +73,31 @@ describe('pickBidText on the live Freitas layout', () => {
     expect(parseCurrency(pickBidText([card, 'R$ 5.000,00 Lance Inicial', 'R$ 500,00 Incremento Mínimo', 'R$ 5.000,00', 'R$ 500,00']))).toBe(5000);
   });
 });
+
+describe('QA sweep (Dec 2026)', () => {
+  it('reads "IPVA 2025: PAGO" and "IPVA: pago", not "IPVA a pagar" or "não pago"', () => {
+    expect(parsePageFees('IPVA 2025: PAGO').ipvaPaid).toBe(true);
+    expect(parsePageFees('IPVA: pago').ipvaPaid).toBe(true);
+    expect(parsePageFees('IPVA a pagar').ipvaPaid).toBeUndefined();
+    expect(parsePageFees('IPVA 2025: não pago').ipvaPaid).toBeUndefined();
+  });
+
+  it('a daily yard fee is not the logistics cost', () => {
+    for (const t of ['Taxa de pátio R$ 60,00 por dia', 'Taxa de pátio R$ 60,00/dia', 'taxa de guarda R$ 45,00 (diária)', 'Taxa de pátio: R$ 60 por dia'])
+      expect(parsePageFees(t).logisticsFee, t).toBeUndefined();
+    expect(parsePageFees('Taxa de pátio R$ 600,00').logisticsFee).toBe(600);
+    expect(parsePageFees('Taxa de remoção R$ 1.200,00; diárias por conta do arrematante').logisticsFee).toBe(1200);
+  });
+
+  it('never reads the appraisal value as the bid', () => {
+    expect(pickBidText(['Valor de avaliação: R$ 40.000,00 · Lance inicial: R$ 6.000,00'])).toBe('R$ 6.000,00');
+    expect(pickBidText(['Avaliado em R$ 40.000,00', 'Lance R$ 6.000,00'])).toBe('R$ 6.000,00');
+    expect(pickBidText(['Avaliação: R$ 40.000,00'])).toBe('0');
+  });
+
+  it('a current bid of R$ 0,00 falls back to the opening bid', () => {
+    expect(pickBidText(['Lance atual: R$ 0,00', 'Lance inicial: R$ 6.000,00'])).toBe('R$ 6.000,00');
+    expect(pickBidText(['Maior lance R$ 0,00 Lance inicial R$ 8.000,00'])).toBe('R$ 8.000,00');
+    expect(pickBidText(['Lance atual: R$ 7.500,00', 'Lance inicial: R$ 6.000,00'])).toBe('R$ 7.500,00');
+  });
+});
