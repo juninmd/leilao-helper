@@ -9,6 +9,10 @@ export const CHECK_EVERY_MS = 12 * 60 * 60 * 1000;
 /** Time of the last failed check (rate limit, 5xx, offline, bad release), so automatic checks back off instead of retrying on every popup open. */
 export const UPDATE_ATTEMPT_KEY = 'astralCometUpdateAttempt';
 export const RETRY_AFTER_FAILURE_MS = 60 * 60 * 1000;
+/** When the next automatic check may run after a failure: what GitHub asked for (Retry-After, X-RateLimit-Reset), else the hour above. */
+export const UPDATE_RETRY_AT_KEY = 'astralCometUpdateRetryAt';
+const MIN_RETRY_MS = 5 * 60 * 1000;
+const MAX_RETRY_MS = 24 * 60 * 60 * 1000;
 const DOWNLOAD_PREFIX = 'https://github.com/juninmd/leilao-helper/releases/download/';
 const NOTES_MAX = 1500;
 
@@ -102,6 +106,21 @@ export function currentVersion(): string {
   return globalThis.chrome?.runtime?.getManifest?.().version ?? '0.0.0';
 }
 
+/**
+ * How long to wait before the next automatic check after a failed response. GitHub says when the anonymous quota
+ * comes back (X-RateLimit-Reset with X-RateLimit-Remaining: 0) or how long to back off (Retry-After, seconds or a date).
+ * Without either, an hour. Always between 5 min and 24 h, so a bad header neither hammers the API nor stops checks for good.
+ */
+export function retryDelay(headers: Pick<Headers, 'get'> | undefined, now: number): number {
+  let ms = NaN;
+  const after = headers?.get('retry-after')?.trim();
+  if (after) ms = /^\d+$/.test(after) ? Number(after) * 1000 : Date.parse(after) - now;
+  const reset = headers?.get('x-ratelimit-reset')?.trim();
+  if (Number.isNaN(ms) && headers?.get('x-ratelimit-remaining')?.trim() === '0' && reset && /^\d+$/.test(reset)) ms = Number(reset) * 1000 - now;
+  if (Number.isNaN(ms)) return RETRY_AFTER_FAILURE_MS;
+  return Math.min(MAX_RETRY_MS, Math.max(MIN_RETRY_MS, ms));
+}
+
 const statusOf = (info: UpdateInfo, current: string, skipped?: string): UpdateStatus => {
   const available = compareVersions(info.latest, current) > 0;
   return { ...info, current, available, skipped: available && skipped === info.latest };
@@ -116,24 +135,32 @@ export async function checkForUpdate(opts: { force?: boolean; now?: number; fetc
   const current = currentVersion();
   const { skipped } = await getUpdatePrefs();
   const status = (info: UpdateInfo, cur: string) => statusOf(info, cur, skipped);
-  const cached = await storageGet<Record<string, unknown>>('local', [UPDATE_KEY, UPDATE_ATTEMPT_KEY]);
+  const cached = await storageGet<Record<string, unknown>>('local', [UPDATE_KEY, UPDATE_ATTEMPT_KEY, UPDATE_RETRY_AT_KEY]);
   const prev = cached.ok ? (cached.value?.[UPDATE_KEY] as UpdateInfo | undefined) : undefined;
   const usable = prev && typeof prev.latest === 'string' ? prev : undefined;
   const failedAt = cached.ok ? cached.value?.[UPDATE_ATTEMPT_KEY] : undefined;
+  const retryAt = cached.ok ? cached.value?.[UPDATE_RETRY_AT_KEY] : undefined;
   const fallback = () => usable ? status(usable, current) : null;
   if (!opts.force && usable && now - usable.checkedAt < CHECK_EVERY_MS) return status(usable, current);
-  if (!opts.force && typeof failedAt === 'number' && now - failedAt >= 0 && now - failedAt < RETRY_AFTER_FAILURE_MS) return fallback();
-  const failed = async () => { await storageSet('local', { [UPDATE_ATTEMPT_KEY]: now }); return fallback(); };
+  if (!opts.force && typeof failedAt === 'number' && now - failedAt >= 0) {
+    // Values from before UPDATE_RETRY_AT_KEY existed (or a success, which stores 0) fall back to the plain hour.
+    const until = typeof retryAt === 'number' && retryAt > failedAt ? retryAt : failedAt + RETRY_AFTER_FAILURE_MS;
+    if (now < until) return fallback();
+  }
+  const failed = async (res?: Response) => {
+    await storageSet('local', { [UPDATE_ATTEMPT_KEY]: now, [UPDATE_RETRY_AT_KEY]: now + retryDelay(res?.headers, now) });
+    return fallback();
+  };
 
   try {
     const res = await (opts.fetchImpl ?? fetch)(RELEASES_API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
-    if (!res.ok) return await failed();
+    if (!res.ok) return await failed(res);
     const body = await res.json() as { tag_name?: unknown; html_url?: unknown; draft?: unknown; prerelease?: unknown; body?: unknown; assets?: unknown; published_at?: unknown };
     const latest = versionFromTag(body.tag_name);
     if (!latest || body.draft || body.prerelease) return await failed();
     const info: UpdateInfo = { latest, url: typeof body.html_url === 'string' && body.html_url.startsWith('https://github.com/') ? body.html_url : 'https://github.com/juninmd/leilao-helper/releases/latest', checkedAt: now,
       notes: cleanNotes(body.body), assets: pickAssets(body.assets), publishedAt: typeof body.published_at === 'string' ? body.published_at : undefined };
-    await storageSet('local', { [UPDATE_KEY]: info, [UPDATE_ATTEMPT_KEY]: 0 });
+    await storageSet('local', { [UPDATE_KEY]: info, [UPDATE_ATTEMPT_KEY]: 0, [UPDATE_RETRY_AT_KEY]: 0 });
     return status(info, current);
   } catch {
     return await failed();
