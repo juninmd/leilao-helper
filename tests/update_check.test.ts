@@ -74,6 +74,54 @@ describe('checkForUpdate', () => {
     expect(await checkForUpdate({ now: later + 62 * 60_000, force: true, fetchImpl: rateLimited })).toMatchObject({ latest: '1.3.0' });
     expect(limited).toBe(2);
   });
+
+  it('waits as long as GitHub asks after a rate limit, within 5 min..24 h (#47)', async () => {
+    const MIN = 60_000;
+    let limited = 0;
+    const limitedWith = (headers: Record<string, string>, status = 429) =>
+      (async () => { limited++; return new Response('{}', { status, headers }); }) as unknown as typeof fetch;
+    // Retry-After longer than the default hour: no call until it passes.
+    await checkForUpdate({ now: 0, fetchImpl: limitedWith({ 'Retry-After': '7200' }) });
+    await checkForUpdate({ now: 61 * MIN, fetchImpl: limitedWith({}) });
+    expect(limited).toBe(1);
+    await checkForUpdate({ now: 121 * MIN, fetchImpl: release('v1.2.0') });
+    expect(calls).toBe(1);
+
+    // Primary limit: X-RateLimit-Reset says the quota is back in 10 min, so the next check does not wait the whole hour.
+    const t = 20 * 60 * MIN; // 12 h cache stale again
+    limited = 0;
+    await checkForUpdate({ now: t, fetchImpl: limitedWith({ 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String((t + 10 * MIN) / 1000) }, 403) });
+    await checkForUpdate({ now: t + 9 * MIN, fetchImpl: limitedWith({}) });
+    expect(limited).toBe(1);
+    expect(await checkForUpdate({ now: t + 11 * MIN, fetchImpl: release('v1.3.0') })).toMatchObject({ latest: '1.3.0' });
+    expect(calls).toBe(2);
+
+    // Nonsense or huge values are clamped: at least 5 min, at most 24 h.
+    const u = t + 40 * 60 * MIN;
+    limited = 0;
+    await checkForUpdate({ now: u, fetchImpl: limitedWith({ 'Retry-After': '0' }) });
+    await checkForUpdate({ now: u + 4 * MIN, fetchImpl: limitedWith({}) });
+    expect(limited).toBe(1);
+    await checkForUpdate({ now: u + 6 * MIN, fetchImpl: limitedWith({ 'Retry-After': '99999999' }) });
+    expect(limited).toBe(2);
+    await checkForUpdate({ now: u + 6 * MIN + 23 * 60 * MIN, fetchImpl: limitedWith({}) });
+    expect(limited).toBe(2);
+    await checkForUpdate({ now: u + 6 * MIN + 24 * 60 * MIN + MIN, fetchImpl: release('v1.4.0') });
+    expect(calls).toBe(3);
+  });
+});
+
+describe('retryDelay', () => {
+  it('reads Retry-After as seconds or a date, X-RateLimit-Reset only when the quota is spent', async () => {
+    const { retryDelay, RETRY_AFTER_FAILURE_MS } = await import('../src/update_check');
+    const now = Date.parse('2026-12-23T10:00:00Z');
+    expect(retryDelay(new Headers({ 'Retry-After': '600' }), now)).toBe(600_000);
+    expect(retryDelay(new Headers({ 'Retry-After': 'Wed, 23 Dec 2026 12:00:00 GMT' }), now)).toBe(2 * 60 * 60 * 1000);
+    expect(retryDelay(new Headers({ 'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': String(now / 1000 + 1800) }), now)).toBe(1_800_000);
+    expect(retryDelay(new Headers({ 'X-RateLimit-Remaining': '12', 'X-RateLimit-Reset': String(now / 1000 + 1800) }), now)).toBe(RETRY_AFTER_FAILURE_MS);
+    expect(retryDelay(new Headers({ 'Retry-After': 'soon' }), now)).toBe(RETRY_AFTER_FAILURE_MS);
+    expect(retryDelay(undefined, now)).toBe(RETRY_AFTER_FAILURE_MS);
+  });
 });
 
 describe('release details', () => {
