@@ -14,11 +14,14 @@ const ADMIN = [
   new RegExp(`(?:taxa|tarifa|despesas?) (?:administrativas?|de administra[çc][ãa]o|operacion(?:al|ais)|de leil[ãa]o)[^\\d;]{0,40}?(${MONEY})`, 'i'),
   new RegExp(`\\bDSAL\\b[^\\d;]{0,60}?(${MONEY})`, 'i'),
 ];
+// After the amount: "/dia", "por dia", "ao dia", "à diária", "(diária)", "por diária". Whole amount only, no backtracking into ",00".
+const NOT_DAILY = '(?![\\d,])(?!\\s*(?:\\/|por|ao|[àa])\\s*(?:dia\\b|\\(?di[áa]ri)|\\s*\\(?di[áa]ri)';
 const LOGISTICS = [
-  new RegExp(`Despesas de log[íi]stica[^,]*?no valor de\\s*(${MONEY})`, 'i'),
-  new RegExp(`(?:taxa|despesas?) de (?:log[íi]stica|remo[çc][ãa]o|p[áa]tio|guarda)[^\\d;]{0,40}?(${MONEY})`, 'i'),
+  new RegExp(`Despesas de log[íi]stica[^,]*?no valor de\\s*(${MONEY})${NOT_DAILY}`, 'i'),
+  // A daily yard fee ("Taxa de pátio R$ 60,00 por dia") is not the lot's logistics cost: the settings value stays.
+  new RegExp(`(?:taxa|despesas?) de (?:log[íi]stica|remo[çc][ãa]o|p[áa]tio|guarda)[^\\d;]{0,40}?(${MONEY})${NOT_DAILY}`, 'i'),
 ];
-const IPVA_PAID = /IPVA\s*(?:\d{4}\s*)?(?:est[áa]\s*|j[áa]\s*)?PAGO/i;
+const IPVA_PAID = /IPVA\s*(?:\d{4}\s*)?[:\-–]?\s*(?:est[áa]\s*|j[áa]\s*)?PAGO/i;
 
 const first = (text: string, patterns: RegExp[]) => {
   for (const p of patterns) { const m = text.match(p); if (m) return m[1]; }
@@ -55,8 +58,9 @@ export function mergePageFees(...all: PageFees[]): PageFees {
 }
 
 const CURRENT = /maior lance|lance atual|[úu]ltimo lance|lance vencedor|lance corrente|valor atual|lance l[íi]der|arrematado por/i;
-const INITIAL = /lance inicial|lance m[íi]nimo|valor inicial|valor m[íi]nimo|abertura|1[ºo°]? ?(?:leil[ãa]o|pra[çc]a)|avalia[çc][ãa]o|a partir de/i;
-const NOT_A_BID = /incremento|comiss[ãa]o|taxa|despesa|fipe|parcela|cau[çc][ãa]o|multa|log[íi]stica/i;
+const INITIAL = /lance inicial|lance m[íi]nimo|valor inicial|valor m[íi]nimo|abertura|1[ºo°]? ?(?:leil[ãa]o|pra[çc]a)|a partir de/i;
+// "Valor de avaliação" is the appraisal, often close to FIPE: reading it as the bid turns every lot into a loss.
+const NOT_A_BID = /incremento|comiss[ãa]o|taxa|despesa|fipe|parcela|cau[çc][ãa]o|multa|log[íi]stica|avalia[çc][ãa]o|avaliad[oa]/i;
 
 const MONEY_RE = new RegExp(MONEY, 'i');
 const MONEY_G = new RegExp(MONEY, 'gi');
@@ -80,11 +84,12 @@ function near(text: string, label: RegExp, before: boolean): string | null {
 /**
  * The bid among a lot's text snippets: the current/highest bid first, then the opening bid, then the first money
  * that is not a fee. Smallest snippets are tried first, so a "Maior lance R$ X" box beats a whole card that also
- * lists fees and increments. "Aguardando lances" lots have no current bid, so the opening bid is used.
+ * lists fees and increments. "Aguardando lances" (or "R$ 0,00") lots have no current bid, so the opening bid is used.
  */
 export function pickBidText(candidates: readonly string[]): string {
   const bySize = [...candidates].sort((a, b) => a.length - b.length);
-  for (const c of bySize) { const r = near(c, CURRENT, false); if (r) return r; }
+  // "Lance atual: R$ 0,00" means nobody bid yet: fall through to the opening bid instead of a free car.
+  for (const c of bySize) { const r = near(c, CURRENT, false); if (r && parseCurrency(r) > 0) return r; }
   for (const c of bySize) { const r = near(c, INITIAL, true); if (r) return r; }
   const plain = candidates.find(t => extractCurrency(t) && !NOT_A_BID.test(t));
   return plain ? extractCurrency(plain)! : '0';

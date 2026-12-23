@@ -22,7 +22,9 @@ const RULES: { key: string; label: string; level: RiskLevel; pattern: RegExp }[]
   flag('lien', 'Restrição judicial (Renajud)', 'warn', 'renajud|restricao judicial|bloqueio judicial'),
   { key: 'debts', label: 'Débitos por conta do arrematante', level: 'warn', pattern: /debitos?[^.;]{0,60}(?:por conta|responsabilidade)[^.;]{0,15}(?:arrematante|comprador)/ },
   // "veiculo nao liga", not "ar condicionado nao funciona".
-  { key: 'engine', label: 'Mecânica comprometida', level: 'warn', pattern: /motor (?:fundido|batido|batendo|travado)|sem motor|(?:veiculo|moto|carro) nao (?:funciona|liga)/ },
+  { key: 'engine', label: 'Mecânica comprometida', level: 'warn', pattern: /motor (?:fundido|batido|batendo|travado|nao (?:funciona|liga|pega))|sem motor|(?:veiculo|moto|carro) nao (?:funciona|liga|pega)|nao (?:da|tem) partida|sem partida/ },
+  // A lot sold without its key needs a locksmith or a new module before it even leaves the yard. "Sem chave reserva" is only the spare.
+  { key: 'keys', label: 'Sem chave', level: 'warn', pattern: /sem (?:as? )?chaves?\b(?! (?:de )?reserva)/ },
 ];
 
 // Freitas repeats the same long conditions on every lot. Inside one text block they start here; what comes before is about this lot.

@@ -1,11 +1,13 @@
 import { parseAmount } from './lib';
-import { CHECKLIST, LotRecord, LotStore, lotKey, MAX_NOTE, sanitize } from './lot_store';
+import { CHECKLIST, LotRecord, LotSnapshot, LotStore, lotKey, MAX_NOTE, sanitize } from './lot_store';
 
 export interface LotNotes {
   /** The tab panel holding favorite, checklist, target bid and notes. */
   panel: HTMLElement;
   /** Tells the panel the current computed maximum bid, to compare with the buyer's target. */
   setMaxBid(maxBid: number | null): void;
+  /** Latest numbers of the card; stored with the record once the buyer follows the lot (favorite or target). */
+  setSnapshot(snap: LotSnapshot): void;
 }
 
 const STAR = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg>';
@@ -25,6 +27,7 @@ export function mountLotNotes(container: HTMLElement, store: LotStore, href: str
   const key = lotKey(href);
   let record: LotRecord | null = null;
   let maxBid: number | null = null;
+  let snap: LotSnapshot | undefined;
   let timer: number | undefined;
   let pending = false;
   const ownStamps = new Set<number>(); // change events caused by this page's own saves
@@ -105,16 +108,17 @@ export function mountLotNotes(container: HTMLElement, store: LotStore, href: str
   };
 
   // Writes only the fields this page changed, on top of what is stored now: another tab or the popup may have
-  // changed the others since this page loaded.
+  // changed the others since this page loaded. Writes are serialized so two quick changes cannot overwrite each other.
   const touched = new Set<keyof LotRecord>();
-  const persist = async () => {
-    pending = false;
+  let writes: Promise<void> = Promise.resolve();
+  const persistNow = async () => {
     if (!record || touched.size === 0) return;
-    const mine = record;
+    const stored = await store.get(key, href, title);
+    if (!record || touched.size === 0) return;
     const fields = [...touched];
     touched.clear();
-    const merged: LotRecord = { ...(await store.get(key, href, title)), url: href, title };
-    for (const field of fields) (merged as unknown as Record<string, unknown>)[field] = mine[field];
+    const merged: LotRecord = { ...stored, url: href, title };
+    for (const field of fields) (merged as unknown as Record<string, unknown>)[field] = record[field];
     record = merged;
     syncInputs();
     const stamp = Date.now();
@@ -122,10 +126,17 @@ export function mountLotNotes(container: HTMLElement, store: LotStore, href: str
     await store.save(key, merged, stamp);
     render();
   };
+  const persist = (): Promise<void> => {
+    pending = false;
+    if (timer !== undefined) { window.clearTimeout(timer); timer = undefined; }
+    writes = writes.then(persistNow, persistNow).catch(() => {});
+    return writes;
+  };
   const later = () => { pending = true; window.clearTimeout(timer); timer = window.setTimeout(() => void persist(), SAVE_DELAY_MS); };
   const change = (patch: Partial<LotRecord>, debounce = false) => {
     if (!record) return;
     record = { ...record, ...patch };
+    if (snap && LotStore.followed(record) && record.snap !== snap) { record.snap = snap; patch = { ...patch, snap }; }
     (Object.keys(patch) as (keyof LotRecord)[]).forEach(field => touched.add(field));
     if (debounce) { later(); return; } // the target note is announced once typing pauses, not on every keystroke
     render();
@@ -146,7 +157,10 @@ export function mountLotNotes(container: HTMLElement, store: LotStore, href: str
     const change = changes[key];
     if (area !== 'local' || !change || !record) return;
     const next = sanitize(change.newValue, record);
-    if (ownStamps.has(next.savedAt)) return;
+    if (ownStamps.delete(next.savedAt)) {
+      for (const stamp of ownStamps) if (stamp <= next.savedAt) ownStamps.delete(stamp);
+      return;
+    }
     record = { ...record, fav: next.fav, checks: next.checks };
     if (document.activeElement !== target) record.target = next.target;
     if (document.activeElement !== note) record.note = next.note;
@@ -159,7 +173,15 @@ export function mountLotNotes(container: HTMLElement, store: LotStore, href: str
     target.value = loaded.target ? loaded.target.toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '';
     note.value = loaded.note;
     render();
+    if (snap && LotStore.followed(record)) change({});
   });
 
-  return { panel: wrap, setMaxBid(next) { maxBid = next; render(); } };
+  return {
+    panel: wrap,
+    setMaxBid(next) { maxBid = next; render(); },
+    setSnapshot(next) {
+      snap = next;
+      if (record && LotStore.followed(record)) change({});
+    },
+  };
 }

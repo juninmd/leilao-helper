@@ -43,7 +43,7 @@
     .field.has-pre input { padding-left: 34px; }
     .field.has-post input { padding-right: 30px; }
     input[type="number"], input[type="text"] { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; font: inherit; font-size: 14px; background: var(--surface); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
-    input[type="number"] { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
+    input[type="number"], input[inputmode="decimal"] { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
     input::placeholder { color: #6c769e; }
     input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(157, 140, 255, .3); }
     input:invalid { border-color: var(--bad); }
@@ -110,7 +110,17 @@
     .fav-list .bar { grid-column: 1; height: 6px; border-radius: 99px; background: #1a2040; overflow: hidden; }
     .fav-list .bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent); transition: width .45s var(--ease); }
     .fav-list .bar i.full { background: var(--good); }
-    .fav-list button { grid-row: 1 / span 3; grid-column: 2; align-self: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 10px; background: transparent; color: #ffb4a0; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .fav-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+    .fav-sort select { min-height: 36px; width: auto; font-size: 12px; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+    .fav-list .site { grid-column: 1; font-size: 11px; color: var(--muted); }
+    .fav-list .snap { grid-column: 1; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; font-size: 11px; color: var(--muted); }
+    .fav-list .snap b { display: block; font-size: 13px; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .fav-list .slack { grid-column: 1; font-size: 12px; font-weight: 600; }
+    .fav-list .slack.good { color: var(--good); }
+    .fav-list .slack.bad { color: var(--bad); }
+    .fav-list .slack.warn { color: var(--warn); }
+    .fav-list button { grid-row: 1 / -1; grid-column: 2; align-self: center; min-height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 10px; background: transparent; color: #ffb4a0; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
     .fav-list button:hover { border-color: var(--bad); }
     .empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 28px 18px; border: 1px dashed var(--line-2); border-radius: 16px; text-align: center; color: var(--muted); }
     .empty[hidden] { display: none; }
@@ -170,15 +180,15 @@
         </div>
         <div class="form-group">
           <label for="commissionRate">Comissão Leiloeiro (%)</label>
-          <div class="field has-post"><input type="number" id="commissionRate" step="0.01" min="0" max="100"><span class="affix post">%</span></div>
+          <div class="field has-post"><input type="text" inputmode="decimal" autocomplete="off" id="commissionRate"><span class="affix post">%</span></div>
         </div>
         <div class="form-group">
           <label for="adminFee">Despesas Adm/Org/Dep (R$)</label>
-          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="adminFee" step="0.01" min="0"></div>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="text" inputmode="decimal" autocomplete="off" id="adminFee"></div>
         </div>
         <div class="form-group">
           <label for="logisticsFee">Despesas Logística (R$)</label>
-          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="logisticsFee" step="0.01" min="0"></div>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="text" inputmode="decimal" autocomplete="off" id="logisticsFee"></div>
           <p class="hint">Usadas só quando o lote não informa o valor.</p>
         </div>
       </div>
@@ -186,11 +196,11 @@
         <h2>Seus custos</h2>
         <div class="form-group">
           <label for="towing">Guincho (R$)</label>
-          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="towing" step="0.01" min="0"></div>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="text" inputmode="decimal" autocomplete="off" id="towing"></div>
         </div>
         <div class="form-group">
           <label for="extraCosts">Custos Extras (R$)</label>
-          <div class="field has-pre"><span class="affix pre">R$</span><input type="number" id="extraCosts" step="0.01" min="0"></div>
+          <div class="field has-pre"><span class="affix pre">R$</span><input type="text" inputmode="decimal" autocomplete="off" id="extraCosts"></div>
           <p class="hint">Reparos estimados, documentação e outros gastos por veículo.</p>
         </div>
       </div>
@@ -200,7 +210,7 @@
           <label for="resaleDiscount">Desconto na revenda sobre a FIPE (%)</label>
           <div class="slider-row">
             <input type="range" id="resaleDiscountRange" min="0" max="50" step="1" aria-label="Desconto na revenda (deslizante)">
-            <div class="field has-post"><input type="number" id="resaleDiscount" step="0.01" min="0" max="95"><span class="affix post">%</span></div>
+            <div class="field has-post"><input type="text" inputmode="decimal" autocomplete="off" id="resaleDiscount"><span class="affix post">%</span></div>
           </div>
           <p class="hint">Carro de leilão costuma revender abaixo da FIPE. 0 = usa a FIPE cheia.</p>
         </div>
@@ -208,7 +218,7 @@
           <label for="targetMargin">Lucro-alvo sobre o custo total (%)</label>
           <div class="slider-row">
             <input type="range" id="targetMarginRange" min="0" max="100" step="1" aria-label="Lucro-alvo (deslizante)">
-            <div class="field has-post"><input type="number" id="targetMargin" step="0.01" min="0" max="1000"><span class="affix post">%</span></div>
+            <div class="field has-post"><input type="text" inputmode="decimal" autocomplete="off" id="targetMargin"><span class="affix post">%</span></div>
           </div>
           <p class="hint">O lance máximo passa a garantir esse lucro. 0 = só evitar prejuízo.</p>
         </div>
@@ -246,7 +256,7 @@
         <h2>API FIPE</h2>
         <div class="form-group">
           <label for="fipeToken">Token API FIPE (opcional)</label>
-          <input type="text" id="fipeToken" autocomplete="off" placeholder="fipe.api.br">
+          <input type="password" id="fipeToken" autocomplete="off" spellcheck="false" placeholder="fipe.api.br">
           <p class="hint">Grátis em fipe.api.br. Dobra a cota diária de 500 para 1.000 consultas. Fica só no seu navegador.</p>
         </div>
       </div>
@@ -268,7 +278,19 @@
     <ul id="siteList" class="site-list"></ul>
   </section>
   <section role="tabpanel" id="panel-favs" class="favs" aria-labelledby="tab-favs" hidden>
-    <h2 id="favsTitle" class="fav-title">Lotes favoritos</h2>
+    <div class="fav-head">
+      <h2 id="favsTitle" class="fav-title">Lotes favoritos</h2>
+      <label class="fav-sort"><span class="sr-only">Ordenar favoritos</span>
+        <select id="favSort">
+          <option value="recent">Mais recentes</option>
+          <option value="slack">Maior folga</option>
+        </select>
+      </label>
+    </div>
+    <div class="check-row">
+      <input type="checkbox" id="bidAlerts">
+      <label for="bidAlerts">Avisar quando o lance passar do meu alvo ou do lance máximo (com a aba do leilão aberta)</label>
+    </div>
     <ul id="favList" class="fav-list"></ul>
     <div class="empty" id="favEmpty">
       <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/></svg>

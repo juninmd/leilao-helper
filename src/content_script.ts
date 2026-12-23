@@ -1,13 +1,15 @@
 import { FipeError, fipeErrorMessage, FipeService } from './fipe_service';
 import { CalculationResult } from './types';
 import { bidRange, calculate, CURRENCY_PATTERN, dealScore, extractCurrency, Fees, PageFees, parseBidInput, parseCurrency } from './lib';
-import { getAutoLookupEnabled, getSettings, getToken, isSiteEnabled, setStored, AUTO_LOOKUP_KEY } from './settings';
+import { affectsCard, getAutoLookupEnabled, getSettings, getToken, isSiteEnabled, setStored, AUTO_LOOKUP_KEY } from './settings';
 import { looksLikeVehicle, ParsedVehicle, parseVehicle } from './vehicle_text';
 import { mergePageFees, parsePageFees, pickBidText } from './page_parse';
 import { selectors, siteForHost } from './sites';
 import { isContextInvalidated, StorageSetResult } from './storage';
 import { categoryOf, Selection, showVehiclePicker } from './vehicle_picker';
-import { LotStore } from './lot_store';
+import { LotStore, lotKey } from './lot_store';
+import { BidReport } from './bid_alerts';
+import { lotSummary, reportIssueUrl } from './share';
 import { LotNotes, mountLotNotes } from './lot_notes';
 import { detectRisks, Risk } from './risks';
 import { LOGO, RadarEntry, updateRadar } from './radar';
@@ -227,6 +229,7 @@ const ICON = {
   alert: svg('<path d="M12 3 2 21h20L12 3Z"/><path d="M12 10v5M12 18h.01"/>', 12),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>', 12),
   chevron: svg('<path d="m6 9 6 6 6-6"/>', 14),
+  copy: svg('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>'),
 };
 
 function row(label: string, value: string, extra = ''): string {
@@ -492,6 +495,46 @@ function scheduleRadar() {
   }, 120);
 }
 
+/** At most LOOKUP_SLOTS lots query the FIPE at once; the others wait their turn instead of firing in a burst. */
+const LOOKUP_SLOTS = 3;
+let lookupsRunning = 0;
+const lookupQueue: (() => void)[] = [];
+async function limited<T>(task: () => Promise<T>): Promise<T> {
+  if (lookupsRunning >= LOOKUP_SLOTS) await new Promise<void>(resolve => lookupQueue.push(resolve));
+  lookupsRunning++;
+  try {
+    return await task();
+  } finally {
+    lookupsRunning--;
+    lookupQueue.shift()?.();
+  }
+}
+
+/** The lot's own page: this page on a detail page, the card's link to the lot on a listing. */
+function lotUrl(container: HTMLElement, ctx: LotContext): string {
+  if (container.id === DETAIL_PANEL_ID) return window.location.href;
+  const pattern = SITE?.lotLink ?? /LoteDetalhes/i;
+  const scope = ctx.scope as Element;
+  const own = scope.closest?.('a[href]') as HTMLAnchorElement | null;
+  const links = [...(own ? [own] : []), ...scope.querySelectorAll<HTMLAnchorElement>('a[href]')];
+  return links.find(a => pattern.test(a.href))?.href ?? '';
+}
+
+/** Lots the buyer follows get their bid checked against the target and the maximum (see src/bid_alerts.ts). */
+async function reportBid(container: HTMLElement, ctx: LotContext, bid: number, maxBid: number) {
+  const url = lotUrl(container, ctx);
+  const store = url ? LotStore.fromChrome() : null;
+  if (!store || bid <= 0) return;
+  const key = lotKey(url);
+  const record = await store.get(key, url, ctx.description);
+  if (!LotStore.followed(record)) return;
+  const report: BidReport = { type: 'astral-bid', key, title: record.title || ctx.description, url, bid, maxBid, target: record.target };
+  try { await chrome.runtime.sendMessage(report); } catch { /* background asleep or extension reloaded */ }
+}
+
+interface Outcome { results: CalculationResult | null; score?: number; verdict?: string; fipeModel?: string }
+const outcomes = new WeakMap<HTMLElement, Outcome>();
+
 async function renderEvaluation(container: HTMLElement, ctx: LotContext, override?: Selection) {
   if (isContextInvalidated()) {
     showInvalidatedNotice(container);
@@ -524,29 +567,40 @@ async function renderEvaluation(container: HTMLElement, ctx: LotContext, overrid
   const pick = `<button type="button" class="fipe-alert-pick fipe-btn-primary">${ICON.search}Selecionar veículo</button>`;
   const bindPick = () => container.querySelector<HTMLButtonElement>('.fipe-alert-pick')?.addEventListener('click', () => openManual(container));
 
+  outcomes.set(container, { results: null });
+
   try {
-    const fipeData = picked
-      ? await FipeService.getPriceByCode(categoryOf(picked.categoryKey), picked.brandCode, picked.modelCode, picked.yearCode, token || undefined)
-      : await FipeService.getPrice(parsed!.brand, parsed!.model, parsed!.modelYear, token || undefined);
+    const fipeData = await limited(() => picked
+      ? FipeService.getPriceByCode(categoryOf(picked.categoryKey), picked.brandCode, picked.modelCode, picked.yearCode, token || undefined)
+      : FipeService.getPrice(parsed!.brand, parsed!.model, parsed!.modelYear, token || undefined));
     if (container.dataset.run !== run) return; // superseded by a newer render
 
-    if (!fipeData) {
+    // A price we cannot read must not become "FIPE R$ 0,00" and a huge fake loss (#21).
+    const fipeValue = fipeData ? parseCurrency(fipeData.price) : 0;
+    if (!fipeData || !(fipeValue > 0)) {
       container.dataset.state = 'notfound';
       updateResults(container, base);
-      getResultsContainer(container).insertAdjacentHTML('afterbegin',
-        alertHtml(ICON.notFound, `FIPE não encontrada para ${parsed!.brand} ${parsed!.model} (${parsed!.modelYear})`, 'Escolha o veículo uma vez; a escolha fica guardada para este lote.', pick));
+      outcomes.set(container, { results: calculate(0, bidValue, settings, pageFees) });
+      const what = parsed ? `${parsed.brand} ${parsed.model} (${parsed.modelYear})` : 'o veículo escolhido';
+      getResultsContainer(container).insertAdjacentHTML('afterbegin', fipeData
+        ? alertHtml(ICON.notFound, `A FIPE devolveu um preço ilegível para ${what}`, 'Escolha o veículo de novo ou tente mais tarde.', pick)
+        : alertHtml(ICON.notFound, `FIPE não encontrada para ${what}`, 'Escolha o veículo uma vez; a escolha fica guardada para este lote.', pick));
       bindPick();
       reportRadar(container, ctx, { profit: null, score: null, risks });
       return;
     }
 
-    const fipeValue = parseCurrency(fipeData.price);
     const view: View = { ...base, fipe: { value: fipeValue, model: fipeData.model, reference: fipeData.referenceMonth, approximate: 'approximate' in fipeData ? fipeData.approximate === true : false } };
     updateResults(container, view);
     const results = calculate(fipeValue, bidValue, settings, pageFees);
-    notes.get(container)?.setMaxBid(results.maxBid);
+    const deal = dealScore(results, risks);
+    outcomes.set(container, { results, score: deal.score, verdict: deal.verdict, fipeModel: fipeData.model });
+    const lotNotes = notes.get(container);
+    lotNotes?.setMaxBid(results.maxBid);
+    lotNotes?.setSnapshot({ fipe: fipeValue, bid: bidValue, maxBid: results.maxBid, profit: results.profit, site: SITE?.id ?? '', at: Date.now() });
     container.dataset.state = 'done';
-    reportRadar(container, ctx, { profit: results.profit, score: dealScore(results, risks).score, risks });
+    reportRadar(container, ctx, { profit: results.profit, score: deal.score, risks });
+    void reportBid(container, ctx, bidValue, results.maxBid);
   } catch (e) {
     if (container.dataset.run !== run) return;
     container.dataset.state = 'error';
@@ -622,12 +676,69 @@ function buildControls(container: HTMLElement) {
 
   const foot = document.createElement('div');
   foot.className = 'fipe-foot';
-  foot.innerHTML = `<button type="button" class="fipe-manual-btn">${ICON.search}Selecionar veículo</button>`;
-  foot.querySelector('button')!.addEventListener('click', () => openManual(container));
+  foot.innerHTML = `<button type="button" class="fipe-manual-btn">${ICON.search}Selecionar veículo</button>
+    <button type="button" class="fipe-copy-btn">${ICON.copy}Copiar resumo</button>
+    <button type="button" class="fipe-report-btn" title="Abre uma issue no GitHub com o que a extensão leu deste lote. Você revisa antes de enviar.">A leitura saiu errada?</button>
+    <span class="fipe-copy-status" role="status"></span>`;
+  foot.querySelector('.fipe-manual-btn')!.addEventListener('click', () => openManual(container));
+  foot.querySelector('.fipe-copy-btn')!.addEventListener('click', () => void copySummary(container, foot));
+  foot.querySelector('.fipe-report-btn')!.addEventListener('click', () => reportReading(container));
   container.append(foot);
   applyTabs(container);
 }
 let lotSeq = 0;
+
+/** "Copiar resumo": the lot's numbers as plain text for a chat (src/share.ts). */
+async function copySummary(container: HTMLElement, foot: HTMLElement) {
+  const ctx = contexts.get(container);
+  const out = outcomes.get(container);
+  const status = foot.querySelector<HTMLElement>('.fipe-copy-status');
+  const say = (text: string) => { if (status) { status.textContent = text; window.setTimeout(() => { if (status.textContent === text) status.textContent = ''; }, 2500); } };
+  if (!ctx || !out?.results) { say('Aguarde a consulta terminar.'); return; }
+  const r = out.results;
+  const view = views.get(container);
+  const text = lotSummary({
+    title: ctx.description, url: lotUrl(container, ctx), fipe: r.fipeValue > 0 ? r.fipeValue : null, fipeModel: out.fipeModel,
+    bid: r.bidValue, totalCost: r.totalCost, profit: r.profit, maxBid: r.maxBid, score: out.score, verdict: out.verdict,
+    risks: (view?.risks ?? []).map(x => x.label),
+  });
+  say(await writeClipboard(text) ? 'Resumo copiado' : 'Não deu para copiar');
+}
+
+async function writeClipboard(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    // Older pages or a denied permission: the classic selection copy still works inside a click.
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.className = 'fipe-helper-container';
+    area.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+    document.body.append(area);
+    area.select();
+    const ok = document.execCommand('copy');
+    area.remove();
+    return ok;
+  }
+}
+
+/** "A leitura saiu errada?": a prefilled GitHub issue with what the card read. Nothing is sent until the buyer submits it there. */
+function reportReading(container: HTMLElement) {
+  const ctx = contexts.get(container);
+  if (!ctx) return;
+  const parsed = parseLot(ctx);
+  const ua = navigator.userAgent;
+  const url = reportIssueUrl({
+    host: window.location.hostname, url: lotUrl(container, ctx) || window.location.href,
+    version: globalThis.chrome?.runtime?.getManifest?.().version ?? '?',
+    browser: /Firefox\//.test(ua) ? 'Firefox' : /Edg\//.test(ua) ? 'Edge' : 'Chrome',
+    description: ctx.description, vehicle: parsed ? `${parsed.brand} ${parsed.model} ${parsed.modelYear}` : null,
+    bidText: ctx.bidText, bidValue: parseCurrency(ctx.bidText), pageFees: views.get(container)?.pageFees ?? {},
+    fipeModel: outcomes.get(container)?.fipeModel, state: container.dataset.state ?? '',
+  });
+  window.open(url, '_blank', 'noopener');
+}
 
 function setLotProgress(container: HTMLElement, done: number, total: number) {
   container.dataset.lotCount = `${done}/${total}`;
@@ -663,6 +774,7 @@ async function renderWithMode(container: HTMLElement, ctx: LotContext) {
 
   container.dataset.run = String(Number(container.dataset.run ?? '0') + 1);
   container.dataset.state = 'manual';
+  outcomes.delete(container);
   container.style.borderLeftColor = '';
   setCosts(container, '');
   reportRadar(container, ctx, null);
@@ -800,6 +912,32 @@ async function processDetailPage() {
   await renderWithMode(container, { root: document, scope, description, bidText });
 }
 
+/**
+ * Listing cards are evaluated when they come within about a screen of the viewport, not all at once on load:
+ * a long auction list would otherwise spend a good part of the daily FIPE quota on lots nobody scrolls to (#18).
+ * Once a card was near, every rescan processes it right away.
+ */
+const nearCards = new WeakSet<Element>();
+const pendingCards = new WeakMap<Element, () => void>();
+const nearObserver = typeof IntersectionObserver === 'function'
+  ? new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      nearObserver!.unobserve(entry.target);
+      nearCards.add(entry.target);
+      const run = pendingCards.get(entry.target);
+      pendingCards.delete(entry.target);
+      run?.();
+    }
+  }, { rootMargin: '100% 0px 100% 0px' })
+  : null;
+
+function whenNear(card: HTMLElement, run: () => Promise<void>) {
+  if (!nearObserver || nearCards.has(card)) { void run(); return; }
+  if (!pendingCards.has(card)) nearObserver.observe(card);
+  pendingCards.set(card, () => void run()); // the latest title/bid wins
+}
+
 let scanTimer: number | null = null;
 
 function scanPage() {
@@ -815,13 +953,13 @@ function scanPage() {
     }
 
     if (IS_FREITAS || !SITE) {
-      for (const card of findFreitasCards()) void processLot(card);
+      for (const card of findFreitasCards()) whenNear(card, () => processLot(card));
       return;
     }
 
     const lots = findGenericCards();
     if (lots.length >= 2) {
-      for (const { card, title } of lots) void processLot(card, title);
+      for (const { card, title } of lots) whenNear(card, () => processLot(card, title));
     } else if (!document.querySelector('.fipe-helper-container[data-role="lot"]:not(#' + DETAIL_PANEL_ID + ')')) {
       // Sites whose lot URL we do not know: one vehicle heading and no listing means a lot page.
       void processDetailPage();
@@ -869,7 +1007,7 @@ if (window.self === window.top) {
 
     // Re-render when settings (or the auto-lookup toggle) change in the popup or another tab.
     globalThis.chrome?.storage?.onChanged?.addListener(function onChange(changes, area) {
-      if (area !== 'sync') return;
+      if (area !== 'sync' || !Object.keys(changes).some(affectsCard)) return;
       const disabled = changes.disabledSites?.newValue;
       if (SITE && Array.isArray(disabled) && disabled.includes(SITE.id)) {
         // Switched off in the popup: take our UI off the page and go idle until switched back on.

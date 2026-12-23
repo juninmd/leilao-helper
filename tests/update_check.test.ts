@@ -59,6 +59,21 @@ describe('checkForUpdate', () => {
     const missing = (async () => new Response('{}', { status: 404 })) as unknown as typeof fetch;
     expect(await checkForUpdate({ fetchImpl: missing })).toBeNull();
   });
+
+  it('a failed check backs off for an hour instead of calling the API on every open (#47)', async () => {
+    await checkForUpdate({ now: 0, fetchImpl: release('v1.2.0') });
+    let limited = 0;
+    const rateLimited = (async () => { limited++; return new Response('{}', { status: 403 }); }) as unknown as typeof fetch;
+    const later = 13 * 60 * 60 * 1000; // cache stale
+    expect(await checkForUpdate({ now: later, fetchImpl: rateLimited })).toMatchObject({ latest: '1.2.0' });
+    expect(await checkForUpdate({ now: later + 60_000, fetchImpl: rateLimited })).toMatchObject({ latest: '1.2.0' });
+    expect(await checkForUpdate({ now: later + 120_000, fetchImpl: rateLimited })).toMatchObject({ latest: '1.2.0' });
+    expect(limited).toBe(1);
+    await checkForUpdate({ now: later + 61 * 60_000, fetchImpl: release('v1.3.0') });
+    expect(calls).toBe(2);
+    expect(await checkForUpdate({ now: later + 62 * 60_000, force: true, fetchImpl: rateLimited })).toMatchObject({ latest: '1.3.0' });
+    expect(limited).toBe(2);
+  });
 });
 
 describe('release details', () => {

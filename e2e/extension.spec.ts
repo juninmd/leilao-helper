@@ -292,12 +292,14 @@ test('picker: focus is trapped in the dialog and restored on close', async () =>
   await trigger.press('Enter');
   const modal = page.locator('.fipe-modal');
   await expect(modal.locator('.fipe-modal-submit')).toBeEnabled();
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('hidden');
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab');
     expect(await page.evaluate(() => !!document.activeElement?.closest('.fipe-modal'))).toBe(true);
   }
   await page.keyboard.press('Escape');
   await expect(modal).toHaveCount(0);
+  expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
   await expect(trigger).toBeFocused();
 });
 
@@ -405,9 +407,9 @@ test('popup: defaults, save, persistence, reset, invalid input; settings reach t
   await popup.setViewportSize({ width: 360, height: 640 });
   await popup.goto(popupUrl());
   await expect(popup.locator('#commissionRate')).toHaveValue('5');
-  await expect(popup.locator('#adminFee')).toHaveValue('1900');
-  await expect(popup.locator('#logisticsFee')).toHaveValue('1416');
-  await expect(popup.locator('#towing')).toHaveValue('1500');
+  await expect(popup.locator('#adminFee')).toHaveValue('1.900');
+  await expect(popup.locator('#logisticsFee')).toHaveValue('1.416');
+  await expect(popup.locator('#towing')).toHaveValue('1.500');
   await expect(popup.locator('#extraCosts')).toHaveValue('0');
   await shot(popup, '08-popup-config');
 
@@ -420,34 +422,64 @@ test('popup: defaults, save, persistence, reset, invalid input; settings reach t
 
   await popup.fill('#towing', '2000');
   await popup.fill('#commissionRate', '10');
-  await popup.fill('#extraCosts', '-5');          // browser validation (min=0) blocks the submit
+  await popup.fill('#extraCosts', '-5');          // a negative value blocks the submit
   await popup.click('button[type="submit"]');
   await expect(popup.locator('#success')).toBeHidden();
-  expect(await popup.locator('#extraCosts').evaluate((e: HTMLInputElement) => e.validity.rangeUnderflow)).toBe(true);
+  expect(await popup.locator('#extraCosts').evaluate((e: HTMLInputElement) => e.validationMessage)).toBe('Use um valor positivo.');
   await popup.fill('#extraCosts', '');             // empty → default 0
   await popup.fill('#adminFee', '');               // empty → default
   await popup.click('button[type="submit"]');
   await expect(popup.locator('#success')).toBeVisible();
   await shot(popup, '09-popup-salvo');
   await expect(popup.locator('#extraCosts')).toHaveValue('0');
-  await expect(popup.locator('#adminFee')).toHaveValue('1900');
+  await expect(popup.locator('#adminFee')).toHaveValue('1.900');
   // live update on the already-open lot page: 5000 + 500 + 1900 + 1416 + 0 + 40 + 2000 = 10856
   await expect(lotCard(page, 0)).toContainText('R$ 10.856,00');
   await expect(lotCard(page, 0)).toContainText('Comissão Leiloeiro (10%)');
 
   await popup.reload();
-  await expect(popup.locator('#towing')).toHaveValue('2000');
+  await expect(popup.locator('#towing')).toHaveValue('2.000');
   await expect(popup.locator('#commissionRate')).toHaveValue('10');
 
   await popup.click('#reset');
-  await expect(popup.locator('#towing')).toHaveValue('1500');
+  await expect(popup.locator('#towing')).toHaveValue('1.500');
   await expect(popup.locator('#commissionRate')).toHaveValue('5');
   await expect(lotCard(page, 0)).toContainText('R$ 10.106,00');
 
-  await popup.fill('#commissionRate', '250');      // max=100 → browser validation blocks the submit
+  await popup.fill('#commissionRate', '250');      // over 100% blocks the submit
   await popup.click('button[type="submit"]');
   await expect(popup.locator('#success')).toBeHidden();
-  expect(await popup.locator('#commissionRate').evaluate((e: HTMLInputElement) => e.validity.rangeOverflow)).toBe(true);
+  expect(await popup.locator('#commissionRate').evaluate((e: HTMLInputElement) => e.validationMessage)).toBe('O máximo é 100.');
+});
+
+// 10a ─ QA sweep: fees typed the Brazilian way
+test('popup: "1.500" is mil e quinhentos and "5,5" is cinco e meio; text that is not a number blocks the save', async () => {
+  const popup = await context.newPage();
+  await popup.setViewportSize({ width: 360, height: 640 });
+  await popup.goto(popupUrl());
+  await popup.locator('#adminFee').fill('');
+  await popup.locator('#adminFee').pressSequentially('1.500');
+  await popup.locator('#commissionRate').fill('');
+  await popup.locator('#commissionRate').pressSequentially('5,5');
+  await popup.locator('#towing').fill('1.200,50');
+  await popup.click('button[type="submit"]');
+  await expect(popup.locator('#success')).toBeVisible();
+  await popup.reload();
+  await expect(popup.locator('#adminFee')).toHaveValue('1.500');
+  await expect(popup.locator('#commissionRate')).toHaveValue('5,5');
+  await expect(popup.locator('#towing')).toHaveValue('1.200,5');
+
+  lots = [{ desc: UNO.desc, bid: 5000, fees: '' }];
+  const page = await open();
+  // 5000 + 275 (5,5%) + 1500 + 1416 + 40 + 1200,50 = 9431,50
+  await expect(lotCard(page, 0)).toContainText('R$ 9.431,50');
+  await expect(lotCard(page, 0)).toContainText('Comissão Leiloeiro (5,5%)');
+
+  await popup.fill('#extraCosts', 'mil');
+  await popup.click('button[type="submit"]');
+  await expect(popup.locator('#success')).toBeHidden();
+  expect(await popup.locator('#extraCosts').evaluate((e: HTMLInputElement) => e.validationMessage)).toContain('Digite só números');
+  await shot(popup, '25-popup-valor-invalido');
 });
 
 // 10b ─ buyer tools
@@ -571,6 +603,19 @@ test('picker explains when to enter IPVA', async () => {
   const page = await open();
   await lotCard(page, 0).locator('.fipe-manual-btn').click();
   await expect(page.locator('.fipe-modal .fipe-hint')).toContainText('edital');
+});
+
+test('picker ignores a negative IPVA instead of lowering the total cost', async () => {
+  const page = await open();
+  const uno = lotCard(page, 0);
+  await expect(uno).toContainText('R$ 10.106,00');
+  await uno.locator('.fipe-manual-btn').click();
+  const modal = page.locator('.fipe-modal');
+  await expect(modal.locator('.fipe-modal-submit')).toBeEnabled();
+  await modal.locator('#fipe-ipva').fill('-500');
+  await modal.locator('.fipe-modal-submit').click();
+  await expect(uno).toContainText('R$ 10.106,00');
+  await expect(uno).not.toContainText('IPVA (não pago)');
 });
 
 // 10c ─ deal score and bid simulator
@@ -708,6 +753,23 @@ test('other sites: a lot page shows the panel under the title, with the year fro
   await shot(page, '23-outros-sites-detalhe');
 });
 
+// QA sweep: lot text that used to give wrong numbers
+test('other sites: the appraisal and a R$ 0,00 bid are never the bid; a daily yard fee is not logistics; IPVA "2025: PAGO", no key and a dead engine are read', async () => {
+  siteDetail = {
+    title: 'FIAT UNO MILLE ECONOMY 1.0', bid: 0,
+    extra: '<p>Valor de avaliação: R$ 40.000,00 · Lance inicial: R$ 6.000,00</p><p>IPVA 2025: PAGO. Taxa de pátio R$ 60,00 por dia. Veículo sem chave, motor não funciona.</p>',
+  };
+  const page = await open(COPART_DETAIL_URL);
+  const panel = page.locator('#fipe-detail-helper');
+  await expect(panel).toContainText('Lucro Estimado');
+  await expect(panel.locator('.fipe-risk')).toHaveText(['Mecânica comprometida', 'Sem chave']);
+  await panel.locator('.fipe-tab[data-tab="costs"]').click();
+  const row = (label: string) => panel.locator('.fipe-row', { hasText: label }).locator('.fipe-value');
+  await expect(row('Lance (Maior/Inicial)')).toHaveText('R$ 6.000,00');
+  await expect(row('Despesas Logística')).toHaveText('R$ 1.416,00');
+  await shot(page, '26-lote-avaliacao-e-riscos');
+});
+
 test('popup: per-site fees apply only on that site, and a site can be switched off', async () => {
   const page = await open(COPART_DETAIL_URL);
   const panel = page.locator('#fipe-detail-helper');
@@ -759,4 +821,83 @@ test('popup: settings backup exports the fees but never the token', async () => 
   expect(text).toContain('"commissionRate"');
   expect(text).not.toContain('segredo');
   await expect(popup.locator('#autoUpdate')).toBeChecked();
+});
+
+test('a FIPE price that cannot be read shows an error, never "R$ 0,00" and a fake loss', async () => {
+  api.badPrice = 'indisponível';
+  const page = await open();
+  const uno = lotCard(page, 0);
+  await expect(uno).toContainText('preço ilegível');
+  await expect(uno).not.toContainText('Lucro Estimado');
+  await expect(uno).not.toContainText('Valor FIPE');
+});
+
+test('long listings only look up lots near the screen, and the rest as the buyer scrolls', async () => {
+  const tall = `<li>5% referente à comissão do leiloeiro</li><li style="height:700px;list-style:none"></li>`;
+  lots = Array.from({ length: 24 }, (_, i) => ({ ...(i % 2 ? GOL : UNO), bid: 5000 + i * 10, fees: tall }));
+  const page = await open();
+  await expect(lotCard(page, 0)).toContainText('Lucro Estimado');
+  await page.waitForTimeout(800);
+  const early = await page.locator('.fipe-helper-container').count();
+  expect(early).toBeGreaterThan(0);
+  expect(early).toBeLessThan(24);
+  for (let i = 0; i < 12; i++) { await page.mouse.wheel(0, 1500); await page.waitForTimeout(150); }
+  await expect(page.locator('.fipe-helper-container')).toHaveCount(24);
+  await expect(lotCard(page, 23)).toContainText('Lucro Estimado');
+});
+
+test('copy summary and "a leitura saiu errada?" on another site', async () => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: 'https://www.copart.com.br' });
+  await context.route(/github\.com\/juninmd\/leilao-helper\/issues\/new/, route => route.fulfill({ status: 200, contentType: 'text/html', body: '<p>issue</p>' }));
+  const page = await open(COPART_LIST_URL);
+  const card = page.locator('[data-testid="site-lot-0"] .fipe-helper-container');
+  await expect(card).toContainText('Lucro Estimado');
+  await card.locator('.fipe-copy-btn').click();
+  await expect(card.locator('.fipe-copy-status')).toHaveText('Resumo copiado');
+  expect(page.url()).toBe(COPART_LIST_URL); // the card is a link: our buttons must not follow it
+  const text = await page.evaluate(() => navigator.clipboard.readText());
+  expect(text).toContain('Fiat Uno Mille Economy 1.0 2008/2009');
+  expect(text).toContain('FIPE R$ 20.000');
+  expect(text).toContain('Lance máximo');
+  expect(text).toContain('https://www.copart.com.br/lot/1000');
+
+  const opened = context.waitForEvent('page');
+  await card.locator('.fipe-report-btn').click();
+  const issue = await opened;
+  await issue.waitForLoadState();
+  const url = new URL(issue.url());
+  expect(url.pathname).toBe('/juninmd/leilao-helper/issues/new');
+  expect(url.searchParams.get('title')).toBe('[copart.com.br] leitura errada no lote');
+  expect(url.searchParams.get('body')).toContain('Título lido: Fiat Uno Mille Economy 1.0 2008/2009');
+  expect(url.searchParams.get('body')).toContain('Lote: https://www.copart.com.br/lot/1000');
+});
+
+test('favorites from any site keep their numbers in the popup, and a bid past the line is caught', async () => {
+  const page = await open(COPART_DETAIL_URL);
+  const panel = page.locator('#fipe-detail-helper');
+  await expect(panel).toContainText('Lucro Estimado');
+  await panel.locator('.fipe-tab[data-tab="lot"]').click();
+  await panel.locator('.fipe-fav').click();
+  await panel.locator('.fipe-target').fill('10.000,00');
+  await page.waitForTimeout(700); // debounced save
+
+  const popup = await context.newPage();
+  await popup.goto(popupUrl());
+  await popup.click('#tab-favs');
+  const item = popup.locator('#favList li');
+  await expect(item).toHaveCount(1);
+  await expect(item.locator('a')).toHaveAttribute('href', COPART_DETAIL_URL);
+  await expect(item).toContainText('Copart Brasil');
+  await expect(item.locator('.snap')).toContainText('R$ 20.000');
+  await expect(item.locator('.snap')).toContainText('R$ 7.500');
+  await expect(item.locator('.slack')).toContainText('Folga de');
+  await expect(popup.locator('#bidAlerts')).toBeChecked();
+  await shot(popup, '17-popup-favoritos');
+
+  const watch = () => popup.evaluate(() => chrome.storage.local.get('astralCometBidWatch').then(v => (v.astralCometBidWatch ?? {}) as Record<string, { bid: number; overTarget: boolean; overMax: boolean }>));
+  const setBid = (text: string) => page.evaluate(t => { document.querySelector('.bid-box b')!.textContent = t; }, text);
+  await setBid('R$ 9.000,00'); // baseline while followed
+  await expect.poll(async () => Object.values(await watch())[0]?.bid).toBe(9000);
+  await setBid('R$ 15.000,00'); // past the target and the maximum (≈ R$ 14.423)
+  await expect.poll(async () => Object.values(await watch())[0]).toMatchObject({ bid: 15000, overTarget: true, overMax: true });
 });

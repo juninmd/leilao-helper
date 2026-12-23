@@ -78,7 +78,7 @@ export const detailPageNoBids = (l: Lot) => `<!doctype html><html lang="pt-BR"><
 </div></main></body></html>`;
 
 // ---- FIPE API mock (shapes copied from the real BrasilAPI / FIPE v2 responses) ----
-export interface ApiMode { price429?: boolean; offline?: boolean; calls: string[]; /** Latest GitHub release tag; defaults to the manifest's own version (no update). */ latestRelease?: string }
+export interface ApiMode { price429?: boolean; /** Price field the FIPE API answers with, instead of a valid amount. */ badPrice?: string; offline?: boolean; calls: string[]; /** Latest GitHub release tag; defaults to the manifest's own version (no update). */ latestRelease?: string }
 
 const brands = [{ nome: 'Fiat', valor: '21' }, { nome: 'VW - VolksWagen', valor: '59' }, { nome: 'GM - Chevrolet', valor: '23' }];
 const models: Record<string, { modelo: string; valor: string }[]> = {
@@ -123,7 +123,7 @@ export async function mockApis(context: BrowserContext, mode: ApiMode) {
     m = url.match(/models\/(\d+)\/years$/);
     if (m) return json(route, [{ code: '2009-1', name: '2009 Gasolina' }, { code: '2013-1', name: '2013 Gasolina' }]);
     m = url.match(/models\/(\d+)\/years\/(\d+)-1$/);
-    if (m) return json(route, { vehicleType: 1, price: money(FIPE_PRICES[m[1]] ?? 10000), brand: 'X', model: modelName(m[1]), modelYear: Number(m[2]), fuel: 'Gasolina', codeFipe: '001124-0', referenceMonth: 'outubro de 2026', fuelAcronym: 'G' });
+    if (m) return json(route, { vehicleType: 1, price: mode.badPrice ?? money(FIPE_PRICES[m[1]] ?? 10000), brand: 'X', model: modelName(m[1]), modelYear: Number(m[2]), fuel: 'Gasolina', codeFipe: '001124-0', referenceMonth: 'outubro de 2026', fuelAcronym: 'G' });
     return json(route, {}, 404);
   });
 }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanSiteFees, getDisabledSites, getSettings, isSiteEnabled, parseBackup } from '../src/settings';
+import { cleanSiteFees, getDisabledSites, getSettings, isSiteEnabled, parseBackup, affectsCard } from '../src/settings';
 
 describe('site fees and enabled sites', () => {
   const original = globalThis.chrome;
@@ -30,6 +30,11 @@ describe('site fees and enabled sites', () => {
     expect(await getDisabledSites()).toEqual(['copart']);
     expect(await isSiteEnabled('copart')).toBe(false);
     expect(await isSiteEnabled('mega')).toBe(true);
+  });
+
+  it('only card settings trigger a page rescan', () => {
+    for (const key of ['commissionRate', 'adminFee', 'siteFees', 'astralCometAutoLookup', 'disabledSites']) expect(affectsCard(key)).toBe(true);
+    for (const key of ['bidAlerts', 'astralCometUpdatePrefs', 'unrelated']) expect(affectsCard(key)).toBe(false);
   });
 });
 

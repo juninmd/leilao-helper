@@ -2,14 +2,27 @@ import { BRAND_ALIASES, MODEL_REWRITES, TOKEN_SYNONYMS } from './depara';
 
 export interface RankedModel { modelo: string; valor: string; score: number; /** only the family word matched: the variant is a guess */ approximate: boolean }
 
+const normalizeCache = new Map<string, string>();
+const NORMALIZE_CACHE_LIMIT = 4000;
+
 export function normalize(text: string): string {
-  return text.toLowerCase()
+  const cached = normalizeCache.get(text);
+  if (cached !== undefined) return cached;
+  const value = text.toLowerCase()
     .normalize('NFD').replace(/[̀-ͯ]/g, '') // remove accents
     .replace(/(\d)[.,](\d)/g, '$1_$2')                 // keep engine sizes ("1.0") as one token
     .replace(/[^a-z0-9_ ]/g, ' ')
     .replace(/_/g, '.')
     .replace(/\s+/g, ' ')
     .trim();
+  if (text.length <= 200) {
+    if (normalizeCache.size >= NORMALIZE_CACHE_LIMIT) {
+      const oldest = normalizeCache.keys().next().value;
+      if (oldest !== undefined) normalizeCache.delete(oldest);
+    }
+    normalizeCache.set(text, value);
+  }
+  return value;
 }
 
 /** FIPE brand code for an auction brand ("VW", "M.BENZ", "I/JAG"), or null. */
@@ -77,11 +90,22 @@ function wantedOf(model: string, brand: string): Wanted[] {
 
 interface Candidate { tokens: string[]; set: Set<string> }
 
+const candidateCache = new Map<string, Candidate>();
+const CANDIDATE_CACHE_LIMIT = 3000;
+
 function candidateOf(name: string): Candidate {
+  const cached = candidateCache.get(name);
+  if (cached) return cached;
   const tokens = normalize(name).split(' ').filter(Boolean);
   const set = new Set<string>();
   for (const t of tokens) { set.add(t); (t.match(PART) ?? []).forEach(p => set.add(p)); }
-  return { tokens, set };
+  const candidate = { tokens, set };
+  if (candidateCache.size >= CANDIDATE_CACHE_LIMIT) {
+    const oldest = candidateCache.keys().next().value;
+    if (oldest !== undefined) candidateCache.delete(oldest);
+  }
+  candidateCache.set(name, candidate);
+  return candidate;
 }
 
 /** 1 for an exact hit, 0.8 for a truncated word ("evolut" → "evolution"), else 0. */
