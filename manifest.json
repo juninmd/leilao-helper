@@ -3,6 +3,12 @@
   "name": "Leilão FIPE Helper",
   "version": "1.0.0",
   "description": "Mostra a FIPE e o lucro estimado nos lotes dos principais sites de leilão de veículos do Brasil.",
+  "icons": {
+    "16": "dist/icons/16.png",
+    "32": "dist/icons/32.png",
+    "48": "dist/icons/48.png",
+    "128": "dist/icons/128.png"
+  },
   "permissions": [
     "storage",
     "alarms",
@@ -78,7 +84,11 @@
   ],
   "action": {
     "default_popup": "dist/popup.html",
-    "default_title": "Configurações"
+    "default_title": "Leilão FIPE Helper",
+    "default_icon": {
+      "16": "dist/icons/16.png",
+      "32": "dist/icons/32.png"
+    }
   },
   "browser_specific_settings": {
     "gecko": {

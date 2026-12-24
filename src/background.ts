@@ -50,7 +50,7 @@ async function handleBid(report: BidReport) {
   const id = `astral-bid-${report.key}-${state.at}`;
   const url = safeLotUrl(report.url);
   if (url) notificationUrls.set(id, url);
-  chrome.notifications.create(id, { type: 'basic', iconUrl: chrome.runtime.getURL('dist/icon-128.png'), title: 'Leilão FIPE Helper', message, priority: 1 });
+  chrome.notifications.create(id, { type: 'basic', iconUrl: chrome.runtime.getURL('dist/icons/128.png'), title: 'Leilão FIPE Helper', message, priority: 1 });
 }
 
 // One at a time: two tabs reporting together must not overwrite each other's watch state.
