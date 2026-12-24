@@ -22,6 +22,14 @@ describe('lotSummary', () => {
     expect(none).not.toContain('Atenção');
   });
 
+  it('without a bid says so and leaves cost, profit and score out', () => {
+    const text = lotSummary({ ...base, bid: null });
+    expect(text).toContain('FIPE R$ 22.400 (Uno Mille 1.0) · lance não encontrado');
+    expect(text).toContain('Lance máximo R$ 13.900');
+    expect(text).not.toMatch(/lucro|nota|Custo total/);
+    expect(lotSummary({ ...base, bid: null, fipe: null })).toContain('Lance não encontrado · custos sem o lance R$ 17.060');
+  });
+
   it('leaves out links that are not https', () => {
     expect(lotSummary({ ...base, url: 'javascript:alert(1)' })).not.toContain('javascript');
   });

@@ -11,7 +11,8 @@ export interface SummaryInput {
   url: string;
   fipe: number | null;
   fipeModel?: string;
-  bid: number;
+  /** null when the page shows no bid: the summary then leaves cost and profit out. */
+  bid: number | null;
   totalCost: number;
   profit: number;
   maxBid: number;
@@ -24,12 +25,16 @@ export interface SummaryInput {
 export function lotSummary(i: SummaryInput): string {
   const lines = [i.title.trim().slice(0, 160) || 'Lote de leilão'];
   if (i.fipe) {
-    lines.push(`FIPE ${money(i.fipe)}${i.fipeModel ? ` (${i.fipeModel.slice(0, 80)})` : ''} · lance ${money(i.bid)}`);
-    const sign = i.profit >= 0 ? `lucro ▲ ${money(i.profit)}` : `prejuízo ▼ ${money(-i.profit)}`;
-    lines.push(`Custo total ${money(i.totalCost)} → ${sign}${i.score !== undefined ? ` (nota ${i.score}${i.verdict ? `, ${i.verdict}` : ''})` : ''}`);
+    lines.push(`FIPE ${money(i.fipe)}${i.fipeModel ? ` (${i.fipeModel.slice(0, 80)})` : ''} · ${i.bid === null ? 'lance não encontrado' : `lance ${money(i.bid)}`}`);
+    if (i.bid !== null) {
+      const sign = i.profit >= 0 ? `lucro ▲ ${money(i.profit)}` : `prejuízo ▼ ${money(-i.profit)}`;
+      lines.push(`Custo total ${money(i.totalCost)} → ${sign}${i.score !== undefined ? ` (nota ${i.score}${i.verdict ? `, ${i.verdict}` : ''})` : ''}`);
+    }
     lines.push(i.maxBid > 0 ? `Lance máximo ${money(i.maxBid)}` : 'Lance máximo: inviável (custos fixos acima da FIPE)');
   } else {
-    lines.push(`Lance ${money(i.bid)} · custo total ${money(i.totalCost)} (FIPE não encontrada)`);
+    lines.push(i.bid === null
+      ? `Lance não encontrado · custos sem o lance ${money(i.totalCost)} (FIPE não encontrada)`
+      : `Lance ${money(i.bid)} · custo total ${money(i.totalCost)} (FIPE não encontrada)`);
   }
   if (i.risks.length) lines.push(`Atenção: ${i.risks.slice(0, 6).join(', ').toLowerCase()}`);
   if (/^https:\/\//.test(i.url)) lines.push(i.url);
@@ -72,7 +77,7 @@ export function reportIssueUrl(i: ReportInput): string {
     `Título lido: ${clip(i.description, 200) || '(nenhum)'}`,
     `Veículo entendido: ${i.vehicle ? clip(i.vehicle, 120) : '(não entendido)'}`,
     `FIPE usada: ${i.fipeModel ? clip(i.fipeModel, 120) : '(nenhuma)'}`,
-    `Lance lido: ${money(i.bidValue)} (texto: "${clip(i.bidText, 80)}")`,
+    `Lance lido: ${i.bidValue > 0 ? money(i.bidValue) : '(nenhum)'} (texto: "${clip(i.bidText, 80)}")`,
     `Taxas lidas da página: ${fees}`,
     `Estado do card: ${clip(i.state, 20)}`,
     '',

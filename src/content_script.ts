@@ -215,7 +215,7 @@ const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' 
 
 interface FipeInfo { value: number; model: string; reference: string; approximate?: boolean }
 /** What the last render was computed from, so the bid simulator can recompute without touching the page. */
-interface View { fipe: FipeInfo | null; risks: Risk[]; settings: Fees; pageFees: PageFees; bid: number }
+interface View { fipe: FipeInfo | null; risks: Risk[]; settings: Fees; pageFees: PageFees; /** 0 when the page shows no bid. */ bid: number }
 const views = new WeakMap<HTMLElement, View>();
 
 const RING = 2 * Math.PI * 42;
@@ -249,10 +249,14 @@ function risksBlock(risks: Risk[]): string {
   return `<div class="fipe-risks-wrap"><ul class="fipe-risks" aria-label="Alertas do lote">${chips}</ul><span class="fipe-maxbid-note">Palavras de risco no texto do lote. Confira no edital.</span></div>`;
 }
 
+/** True while there is no bid to compute with: none on the page and none being simulated. A R$ 0,00 bid is not a free car (#21). */
+const lacksBid = (bid: number) => !(bid > 0);
+
 function maxBidInner(r: CalculationResult, simulating: boolean): string {
   const goal = r.targetMargin > 0 ? `lucro de ${percent(r.targetMargin)}%` : 'sem prejuízo';
   const title = `<span class="fipe-label">Lance máximo (${goal})</span>`;
   if (r.maxBid <= 0) return `${title}<span class="fipe-value">Inviável</span><span class="fipe-maxbid-note">Os custos fixos superam a FIPE</span>`;
+  if (lacksBid(r.bidValue)) return `${title}<span class="fipe-value">${brl.format(r.maxBid)}</span><span class="fipe-maxbid-note">Até onde ir neste lote. Confira o lance atual no site.</span>`;
   const gap = r.maxBid - r.bidValue;
   const which = simulating ? 'lance simulado' : 'lance atual';
   const note = gap >= 0 ? `Folga de ${brl.format(gap)} sobre o ${which}` : `${simulating ? 'Lance simulado' : 'Lance atual'} excede em ${brl.format(-gap)}`;
@@ -261,17 +265,18 @@ function maxBidInner(r: CalculationResult, simulating: boolean): string {
 
 function breakdownHtml(r: CalculationResult): string {
   const discounted = r.fipeValue > 0 && r.resaleValue !== r.fipeValue;
+  const noBid = lacksBid(r.bidValue);
   return `<div class="fipe-rows">${[
     discounted ? row(`Revenda estimada (FIPE −${percent(1 - r.resaleValue / r.fipeValue)}%):`, brl.format(r.resaleValue)) : '',
-    row('Lance (Maior/Inicial):', brl.format(r.bidValue)),
-    row(`Comissão Leiloeiro (${percent(r.commissionRate)}%):`, brl.format(r.commission)),
+    row('Lance (Maior/Inicial):', noBid ? 'Não encontrado' : brl.format(r.bidValue)),
+    row(`Comissão Leiloeiro (${percent(r.commissionRate)}%):`, noBid ? 'Depende do lance' : brl.format(r.commission)),
     row('Despesas Adm/Org/Dep:', brl.format(r.adminFee)),
     row('Despesas Logística:', brl.format(r.logisticsFee)),
     row('Custos Extras:', brl.format(r.extraCosts)),
     row('ATPV-e:', brl.format(r.atpvFee)),
     row('Guincho (Est.):', brl.format(r.towing)),
     r.ipvaFee > 0 ? row('IPVA (não pago):', brl.format(r.ipvaFee)) : '',
-  ].join('')}${row('Custo total', brl.format(r.totalCost), ' data-total')}</div>
+  ].join('')}${row(noBid ? 'Custos sem o lance' : 'Custo total', brl.format(r.totalCost), ' data-total')}</div>
   ${r.ipvaFee > 0 ? '<p class="fipe-maxbid-note">IPVA somado por você. Confira no edital se é do comprador: a regra de débitos muda de leilão para leilão.</p>' : ''}`;
 }
 
@@ -328,9 +333,11 @@ function paint(container: HTMLElement, view: View, bid: number, animate: boolean
   if (cost) cost.textContent = brl.format(r.totalCost);
   if (!view.fipe) return r;
 
+  const noBid = lacksBid(bid);
+  res.classList.toggle('fipe-nobid', noBid);
   const s = dealScore(r, view.risks);
   const good = r.profit > 0;
-  container.style.borderLeftColor = good ? COLOR_GOOD : COLOR_BAD;
+  container.style.borderLeftColor = noBid ? '' : good ? COLOR_GOOD : COLOR_BAD;
   res.querySelector('.fipe-hero')?.classList.toggle('negative', !good);
   res.querySelector('.fipe-profit')?.classList.toggle('negative', !good);
   const profit = k('profit');
@@ -361,7 +368,7 @@ function paint(container: HTMLElement, view: View, bid: number, animate: boolean
   if (legend) legend.textContent = good ? `Lucro ${brl.format(r.profit)}` : `Prejuízo ${brl.format(-r.profit)}`;
 
   const bidOut = k('bid');
-  if (bidOut) bidOut.textContent = brl.format(bid);
+  if (bidOut) bidOut.textContent = bidLabel(bid);
   res.querySelector<HTMLElement>('.fipe-sim')?.classList.toggle('active', simulating);
   const reset = res.querySelector<HTMLButtonElement>('.fipe-sim-reset');
   if (reset) reset.hidden = !simulating;
@@ -373,6 +380,8 @@ function paint(container: HTMLElement, view: View, bid: number, animate: boolean
   return r;
 }
 
+const bidLabel = (bid: number) => lacksBid(bid) ? 'Arraste para simular um lance' : brl.format(bid);
+
 function simulatorHtml(r: CalculationResult): string {
   const range = bidRange(r.bidValue, r.maxBid);
   const at = (v: number) => `${Math.min(100, Math.max(0, ((v - range.min) / (range.max - range.min)) * 100)).toFixed(2)}%`;
@@ -380,12 +389,12 @@ function simulatorHtml(r: CalculationResult): string {
     <div class="fipe-sim">
       <div class="fipe-sim-head">
         <span class="fipe-label">Simulador de lance</span>
-        <button type="button" class="fipe-sim-reset" hidden>↺ Voltar ao atual</button>
+        <button type="button" class="fipe-sim-reset" hidden>↺ ${lacksBid(r.bidValue) ? 'Limpar' : 'Voltar ao atual'}</button>
       </div>
-      <output class="fipe-sim-bid" data-k="bid">${brl.format(r.bidValue)}</output>
+      <output class="fipe-sim-bid" data-k="bid">${bidLabel(r.bidValue)}</output>
       <div class="fipe-sim-track" style="--ok:${r.maxBid > 0 ? at(r.maxBid) : '0%'};--cur:${at(r.bidValue)}">
-        <i class="fipe-sim-zone" aria-hidden="true"></i><i class="fipe-sim-curmark" aria-hidden="true"></i>${r.maxBid > 0 ? '<i class="fipe-sim-maxmark" aria-hidden="true"></i>' : ''}
-        <input type="range" class="fipe-sim-range" min="${range.min}" max="${range.max}" step="${range.step}" value="${r.bidValue}" aria-label="Simular valor do lance" aria-valuetext="${brl.format(r.bidValue)}" />
+        <i class="fipe-sim-zone" aria-hidden="true"></i>${lacksBid(r.bidValue) ? '' : '<i class="fipe-sim-curmark" aria-hidden="true"></i>'}${r.maxBid > 0 ? '<i class="fipe-sim-maxmark" aria-hidden="true"></i>' : ''}
+        <input type="range" class="fipe-sim-range" min="${range.min}" max="${range.max}" step="${range.step}" value="${r.bidValue}" aria-label="Simular valor do lance" aria-valuetext="${bidLabel(r.bidValue)}" />
       </div>
       <div class="fipe-sim-scale"><span>${brl.format(range.min)}</span>${r.maxBid > 0 ? `<span class="fipe-sim-maxlabel">▲ máx. ${brl.format(r.maxBid)}</span>` : ''}<span>${brl.format(range.max)}</span></div>
     </div>`;
@@ -399,7 +408,9 @@ function updateResults(container: HTMLElement, view: View) {
 
   if (!fipe) {
     container.style.borderLeftColor = '';
-    resultsEl.innerHTML = `${risksBlock(risks)}<div class="fipe-stats">${stat('Lance', brl.format(first.bidValue))}${stat('Custo Total', brl.format(first.totalCost), 'cost')}</div>`;
+    resultsEl.innerHTML = `${risksBlock(risks)}<div class="fipe-stats">${lacksBid(view.bid)
+      ? `${stat('Lance', 'Não encontrado')}${stat('Custos sem o lance', brl.format(first.totalCost), 'cost')}`
+      : `${stat('Lance', brl.format(first.bidValue))}${stat('Custo Total', brl.format(first.totalCost), 'cost')}`}</div>`;
     paint(container, view, view.bid, false);
     return;
   }
@@ -407,6 +418,7 @@ function updateResults(container: HTMLElement, view: View) {
   const discounted = first.resaleValue !== first.fipeValue;
   resultsEl.innerHTML = `
     <p class="fipe-model-line"><span class="fipe-fipe-model">${escapeHtml(fipe.model)} · ${escapeHtml(fipe.reference)}${fipe.approximate ? ' · <span class="fipe-approx" title="A versão exata não foi identificada. Confira em Selecionar veículo.">aproximado</span>' : ''}</span></p>
+    ${lacksBid(view.bid) ? alertHtml(ICON.notFound, 'Lance não encontrado nesta página', `Sem o lance não dá para estimar o lucro.${first.maxBid > 0 ? ' Use o lance máximo como teto ou simule um valor.' : ''}`) : ''}
     <div class="fipe-hero">
       <div class="fipe-score" role="img">
         <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="fipe-ring-bg" cx="50" cy="50" r="42"/><circle class="fipe-ring" cx="50" cy="50" r="42" stroke-dasharray="${RING.toFixed(1)}"/></svg>
@@ -436,11 +448,11 @@ function updateResults(container: HTMLElement, view: View) {
   const range = resultsEl.querySelector<HTMLInputElement>('.fipe-sim-range');
   range?.addEventListener('input', () => {
     const bid = Number(range.value);
-    range.setAttribute('aria-valuetext', brl.format(bid));
+    range.setAttribute('aria-valuetext', bidLabel(bid));
     paint(container, view, bid, false);
   });
   resultsEl.querySelector<HTMLButtonElement>('.fipe-sim-reset')?.addEventListener('click', () => {
-    if (range) { range.value = String(view.bid); range.setAttribute('aria-valuetext', brl.format(view.bid)); }
+    if (range) { range.value = String(view.bid); range.setAttribute('aria-valuetext', bidLabel(view.bid)); }
     paint(container, view, view.bid, false);
     range?.focus();
   });
@@ -475,11 +487,11 @@ function showLoading(container: HTMLElement) {
     </div>`;
 }
 
-function reportRadar(container: HTMLElement, ctx: LotContext, data: { profit: number | null; score: number | null; risks: Risk[] } | null) {
+function reportRadar(container: HTMLElement, ctx: LotContext, data: { fipe: boolean; profit: number | null; score: number | null; risks: Risk[] } | null) {
   if (container.id) return; // the detail page has one lot: nothing to compare
   if (data) {
     const parsed = parseLot(ctx);
-    radarEntries.set(container, { container, card: ctx.scope as HTMLElement, title: parsed ? `${parsed.brand} ${parsed.model}` : ctx.description, profit: data.profit, score: data.score, high: data.risks.filter(r => r.level === 'high').length });
+    radarEntries.set(container, { container, card: ctx.scope as HTMLElement, title: parsed ? `${parsed.brand} ${parsed.model}` : ctx.description, fipe: data.fipe, profit: data.profit, score: data.score, high: data.risks.filter(r => r.level === 'high').length });
   } else radarEntries.delete(container);
   scheduleRadar();
 }
@@ -586,20 +598,27 @@ async function renderEvaluation(container: HTMLElement, ctx: LotContext, overrid
         ? alertHtml(ICON.notFound, `A FIPE devolveu um preço ilegível para ${what}`, 'Escolha o veículo de novo ou tente mais tarde.', pick)
         : alertHtml(ICON.notFound, `FIPE não encontrada para ${what}`, 'Escolha o veículo uma vez; a escolha fica guardada para este lote.', pick));
       bindPick();
-      reportRadar(container, ctx, { profit: null, score: null, risks });
+      reportRadar(container, ctx, { fipe: false, profit: null, score: null, risks });
       return;
     }
 
     const view: View = { ...base, fipe: { value: fipeValue, model: fipeData.model, reference: fipeData.referenceMonth, approximate: 'approximate' in fipeData ? fipeData.approximate === true : false } };
     updateResults(container, view);
     const results = calculate(fipeValue, bidValue, settings, pageFees);
-    const deal = dealScore(results, risks);
-    outcomes.set(container, { results, score: deal.score, verdict: deal.verdict, fipeModel: fipeData.model });
     const lotNotes = notes.get(container);
     lotNotes?.setMaxBid(results.maxBid);
+    if (lacksBid(bidValue)) {
+      // The maximum bid still holds, but profit, score and the saved numbers would describe a car bought for nothing.
+      outcomes.set(container, { results, fipeModel: fipeData.model });
+      container.dataset.state = 'nobid';
+      reportRadar(container, ctx, { fipe: true, profit: null, score: null, risks });
+      return;
+    }
+    const deal = dealScore(results, risks);
+    outcomes.set(container, { results, score: deal.score, verdict: deal.verdict, fipeModel: fipeData.model });
     lotNotes?.setSnapshot({ fipe: fipeValue, bid: bidValue, maxBid: results.maxBid, profit: results.profit, site: SITE?.id ?? '', at: Date.now() });
     container.dataset.state = 'done';
-    reportRadar(container, ctx, { profit: results.profit, score: deal.score, risks });
+    reportRadar(container, ctx, { fipe: true, profit: results.profit, score: deal.score, risks });
     void reportBid(container, ctx, bidValue, results.maxBid);
   } catch (e) {
     if (container.dataset.run !== run) return;
@@ -614,7 +633,7 @@ async function renderEvaluation(container: HTMLElement, ctx: LotContext, overrid
     container.querySelector<HTMLButtonElement>('.fipe-retry')?.addEventListener('click', () => {
       void FipeService.retryNow().then(() => renderEvaluation(container, ctx, override));
     });
-    reportRadar(container, ctx, { profit: null, score: null, risks });
+    reportRadar(container, ctx, { fipe: false, profit: null, score: null, risks });
   }
 }
 
@@ -699,7 +718,7 @@ async function copySummary(container: HTMLElement, foot: HTMLElement) {
   const view = views.get(container);
   const text = lotSummary({
     title: ctx.description, url: lotUrl(container, ctx), fipe: r.fipeValue > 0 ? r.fipeValue : null, fipeModel: out.fipeModel,
-    bid: r.bidValue, totalCost: r.totalCost, profit: r.profit, maxBid: r.maxBid, score: out.score, verdict: out.verdict,
+    bid: lacksBid(r.bidValue) ? null : r.bidValue, totalCost: r.totalCost, profit: r.profit, maxBid: r.maxBid, score: out.score, verdict: out.verdict,
     risks: (view?.risks ?? []).map(x => x.label),
   });
   say(await writeClipboard(text) ? 'Resumo copiado' : 'Não deu para copiar');

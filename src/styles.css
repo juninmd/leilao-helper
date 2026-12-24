@@ -337,6 +337,10 @@
 }
 .fipe-stat .fipe-value { font-size: 14px; }
 
+/* No bid on the page and none simulated: nothing that depends on it is shown. */
+.fipe-nobid :is(.fipe-hero, .fipe-flow, .fipe-stat:has([data-k="cost"])) { display: none; }
+.fipe-nobid .fipe-sim-bid { font-size: 14px; }
+
 /* Where the resale goes */
 .fipe-flow { display: flex; flex-direction: column; gap: 7px; }
 .fipe-flow-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 600; }
