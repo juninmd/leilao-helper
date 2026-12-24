@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit && tsc -p tsconfig.scripts.json",
     "test": "vitest run",
     "test:e2e": "pnpm build && playwright test",
+    "screenshots": "pnpm build && playwright test -c e2e/shots.config.ts",
     "lint:ext": "web-ext lint",
     "release": "node --experimental-strip-types scripts/release.mts"
   },
