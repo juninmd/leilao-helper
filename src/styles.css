@@ -69,7 +69,10 @@
 @keyframes fipe-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes fipe-slide-up { from { opacity: 0; transform: translate(-50%, 24px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
-.fipe-orbit { animation: fipe-spin 9s linear infinite; transform-origin: 20px 20px; }
+/* One turn when the card shows up, endless only while it is loading: every running animation repaints the page on each
+   frame, and an auction list has dozens of cards. */
+.fipe-orbit { animation: fipe-spin 3s linear; transform-origin: 20px 20px; }
+.fipe-helper-container[data-state="loading"] .fipe-orbit { animation-iteration-count: infinite; }
 
 /* ---------- Card ---------- */
 .fipe-helper-container {
@@ -438,7 +441,7 @@
   background: var(--fc-ink);
   border: 5px solid var(--fc-accent);
   box-shadow: 0 4px 14px rgba(0, 0, 0, .5);
-  animation: fipe-pulse 2.4s infinite;
+  animation: fipe-pulse 2.4s 3;
 }
 .fipe-sim-range::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--fc-ink); border: 5px solid var(--fc-accent); }
 .fipe-sim-scale { display: flex; justify-content: space-between; gap: 6px; font-size: 10px; color: var(--fc-muted); font-variant-numeric: tabular-nums; }

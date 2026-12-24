@@ -832,6 +832,13 @@ test('a FIPE price that cannot be read shows an error, never "R$ 0,00" and a fak
   await expect(uno).not.toContainText('Valor FIPE');
 });
 
+test('a finished card stops animating, so a long listing does not repaint on every frame', async () => {
+  const page = await open();
+  await expect(lotCard(page, 0)).toHaveAttribute('data-state', 'done');
+  // Covers the logos of the cards and of the radar; getAnimations() does not list the slider thumb (a browser pseudo-element).
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length), { timeout: 15000 }).toBe(0);
+});
+
 test('long listings only look up lots near the screen, and the rest as the buyer scrolls', async () => {
   const tall = `<li>5% referente à comissão do leiloeiro</li><li style="height:700px;list-style:none"></li>`;
   lots = Array.from({ length: 24 }, (_, i) => ({ ...(i % 2 ? GOL : UNO), bid: 5000 + i * 10, fees: tall }));
