@@ -674,6 +674,14 @@ test('radar summarizes the page, flags the best lot, sorts by profit and dims th
   await expect(radar).toContainText('Radar · 1 oportunidade');
 });
 
+// 10d' ─ idle cards
+test('a finished card stops animating, so a long listing does not repaint on every frame', async () => {
+  const page = await open();
+  await expect(lotCard(page, 0)).toHaveAttribute('data-state', 'done');
+  // Covers the logos of the cards and of the radar; getAnimations() does not list the slider thumb (a browser pseudo-element).
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length), { timeout: 15000 }).toBe(0);
+});
+
 // 10e ─ update check against GitHub releases
 test('popup: no banner on the latest version; a newer release shows the banner and the version line', async () => {
   const popup = await context.newPage();
@@ -830,13 +838,6 @@ test('a FIPE price that cannot be read shows an error, never "R$ 0,00" and a fak
   await expect(uno).toContainText('preço ilegível');
   await expect(uno).not.toContainText('Lucro Estimado');
   await expect(uno).not.toContainText('Valor FIPE');
-});
-
-test('a finished card stops animating, so a long listing does not repaint on every frame', async () => {
-  const page = await open();
-  await expect(lotCard(page, 0)).toHaveAttribute('data-state', 'done');
-  // Covers the logos of the cards and of the radar; getAnimations() does not list the slider thumb (a browser pseudo-element).
-  await expect.poll(() => page.evaluate(() => document.getAnimations().filter(a => a.playState === 'running').length), { timeout: 15000 }).toBe(0);
 });
 
 test('long listings only look up lots near the screen, and the rest as the buyer scrolls', async () => {
