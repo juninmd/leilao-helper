@@ -19,8 +19,8 @@
     .orbit { animation: spin 9s linear infinite; transform-origin: 20px 20px; }
     h1 { font-size: 17px; font-weight: 700; }
     header p { font-size: 12px; color: var(--muted); }
-    .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin: 0 18px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
-    .tab { min-height: 38px; font-size: 12px; border: 0; border-radius: 10px; background: transparent; color: var(--soft); font: inherit; font-weight: 600; cursor: pointer; transition: background .25s ease, color .25s ease; }
+    .tabs { display: grid; grid-template-columns: repeat(4, auto); gap: 4px; margin: 0 18px; padding: 4px; border-radius: 14px; background: var(--surface); border: 1px solid var(--line); }
+    .tab { min-height: 38px; padding: 0 6px; border: 0; border-radius: 10px; background: transparent; color: var(--soft); font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background .25s ease, color .25s ease; }
     .tab[aria-selected="true"] { background: var(--accent); color: var(--accent-ink); }
     .tab:focus-visible, .btn:focus-visible, input:focus-visible, a:focus-visible, .fav-list button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     [role="tabpanel"] { padding: 16px 18px 0; display: flex; flex-direction: column; gap: 14px; animation: fade .35s var(--ease) both; }
@@ -42,8 +42,8 @@
     .field .affix.post { right: 12px; }
     .field.has-pre input { padding-left: 34px; }
     .field.has-post input { padding-right: 30px; }
-    input[type="number"], input[type="text"] { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; font: inherit; font-size: 14px; background: var(--surface); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
-    input[type="number"], input[inputmode="decimal"] { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
+    input[type="text"], input[type="password"] { width: 100%; min-height: 40px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 12px; font: inherit; font-size: 14px; background: var(--surface); color: var(--ink); transition: border-color .15s, box-shadow .15s; }
+    input[inputmode="decimal"] { font-family: 'Space Grotesk', ui-sans-serif, system-ui, sans-serif; font-weight: 600; font-variant-numeric: tabular-nums; }
     input::placeholder { color: #6c769e; }
     input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(157, 140, 255, .3); }
     input:invalid { border-color: var(--bad); }
