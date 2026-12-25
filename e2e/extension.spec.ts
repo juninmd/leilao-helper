@@ -482,6 +482,27 @@ test('popup: "1.500" is mil e quinhentos and "5,5" is cinco e meio; text that is
   await shot(popup, '25-popup-valor-invalido');
 });
 
+test('popup: the token field looks like the other fields and the tabs stay on one line with many favorites', async () => {
+  const popup = await context.newPage();
+  await popup.setViewportSize({ width: 360, height: 640 });
+  await popup.goto(popupUrl());
+  const look = (id: string) => popup.locator(id).evaluate((e) => {
+    const s = getComputedStyle(e);
+    return [s.backgroundColor, s.borderTopColor, s.borderTopLeftRadius, s.minHeight, s.paddingLeft, s.color];
+  });
+  const field = await look('#fipeToken');
+  expect(field).toEqual(await look('#extraCosts').then(([bg, border, radius, height, , color]) => [bg, border, radius, height, '12px', color]));
+
+  await popup.locator('#favCount').evaluate((e) => { e.textContent = '· 128'; });
+  const tabs = await popup.locator('.tab').evaluateAll((els) => els.map((e) => {
+    const range = document.createRange();
+    range.selectNodeContents(e);
+    return { lines: new Set([...range.getClientRects()].map((r) => Math.round(r.bottom / 8))).size, cut: e.scrollWidth > e.clientWidth };
+  }));
+  expect(tabs).toEqual(tabs.map(() => ({ lines: 1, cut: false })));
+  expect(await popup.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+});
+
 // 10b ─ buyer tools
 const saveSettings = async (values: Record<string, string>) => {
   const popup = await context.newPage();
