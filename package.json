@@ -33,6 +33,11 @@
   "pnpm": {
     "auditConfig": {
       "ignoreGhsas": []
+    },
+    "overrides": {
+      "css-what@<8.1.0": ">=8.1.0 <9",
+      "minimatch@>=7 <11.0.10": ">=11.0.10 <12",
+      "parse5@<8.1.1": ">=8.1.1 <9"
     }
   }
 }
