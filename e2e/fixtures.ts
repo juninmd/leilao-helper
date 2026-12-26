@@ -146,7 +146,8 @@ export const lotCard = (page: Page, i: number) => page.locator(`[data-testid="lo
 export const COPART_LIST_URL = 'https://www.copart.com.br/lotSearchResults?query=uno';
 export const COPART_DETAIL_URL = 'https://www.copart.com.br/lot/1234567';
 
-export interface SiteLot { title: string; bid: number; extra?: string }
+/** `bid: null`: the site prints no amount the extension can read (bid behind a login, loaded later, new markup). */
+export interface SiteLot { title: string; bid: number | null; extra?: string }
 
 export async function serveSite(context: BrowserContext, host: RegExp, pages: Record<string, () => string>) {
   await context.route(host, route => {
@@ -165,7 +166,7 @@ export const siteListPage = (lots: SiteLot[]) => `<!doctype html><html lang="pt-
   <a class="item" data-testid="site-lot-${i}" href="/lot/${1000 + i}">
     <div class="thumb"><img alt="" width="40" height="30"></div>
     <h3 class="nome">${l.title}</h3>
-    <p>Lance atual <strong>${money(l.bid)}</strong></p>
+    ${l.bid === null ? '<p>Entre na sua conta para ver o lance</p>' : `<p>Lance atual <strong>${money(l.bid)}</strong></p>`}
     <p>Incremento R$ 200</p>
     ${l.extra ?? ''}
   </a>`).join('')}</div>
@@ -176,6 +177,6 @@ export const siteDetailPage = (l: SiteLot) => `<!doctype html><html lang="pt-BR"
 <body><div class="box">
   <h1>${l.title}</h1>
   <dl><dt>Ano/Modelo</dt><dd>2008/2009</dd><dt>Combustível</dt><dd>Flex</dd></dl>
-  <div class="bid-box"><span>Lance atual:</span> <b>${money(l.bid)}</b></div>
+  <div class="bid-box">${l.bid === null ? 'Entre na sua conta para ver o lance' : `<span>Lance atual:</span> <b>${money(l.bid)}</b>`}</div>
   ${l.extra ?? ''}
 </div></body></html>`;

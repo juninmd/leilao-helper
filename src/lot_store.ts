@@ -43,7 +43,7 @@ const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFi
 export function sanitizeSnapshot(raw: unknown): LotSnapshot | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
   const r = raw as Record<string, unknown>;
-  if (!finite(r.fipe) || r.fipe <= 0 || !finite(r.bid) || r.bid < 0 || !finite(r.maxBid) || r.maxBid < 0 || !finite(r.profit) || !finite(r.at)) return undefined;
+  if (!finite(r.fipe) || r.fipe <= 0 || !finite(r.bid) || r.bid <= 0 || !finite(r.maxBid) || r.maxBid < 0 || !finite(r.profit) || !finite(r.at)) return undefined;
   return { fipe: r.fipe, bid: r.bid, maxBid: r.maxBid, profit: r.profit, site: typeof r.site === 'string' ? r.site.slice(0, 40) : '', at: r.at };
 }
 

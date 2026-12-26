@@ -881,6 +881,37 @@ test('a FIPE price that cannot be read shows an error, never "R$ 0,00" and a fak
   await expect(uno).not.toContainText('Valor FIPE');
 });
 
+test('a lot whose bid is not on the page shows the maximum bid, never a profit as if the car were free', async () => {
+  siteLots = [{ title: 'Fiat Uno Mille Economy 1.0 2008/2009', bid: null }, { title: 'Volkswagen Gol 1.0 City 2012/2013', bid: 38000 }];
+  const page = await open(COPART_LIST_URL);
+  const uno = page.locator('[data-testid="site-lot-0"] .fipe-helper-container');
+  await expect(uno).toContainText('Lance não encontrado nesta página');
+  await expect(uno.locator('.fipe-stats')).toContainText('R$ 20.000,00'); // the FIPE price still helps
+  await expect(uno.locator('.fipe-maxbid')).toContainText(/R\$\s14\./);
+  await expect(uno.locator('.fipe-hero')).toBeHidden();
+  await expect(uno.locator('.fipe-flow')).toBeHidden();
+  await expect(uno.locator('.fipe-best')).toBeHidden();
+  const radar = page.locator('.fipe-radar');
+  await expect(radar).toContainText('2 de 2 lotes com FIPE');
+  await expect(radar).toContainText('0 oportunidades');
+  await uno.locator('.fipe-tab[data-tab="costs"]').click();
+  await expect(uno.locator('.fipe-details')).toContainText('Não encontrado');
+  await expect(uno.locator('.fipe-details')).toContainText('Custos sem o lance');
+
+  // The simulator takes a bid typed by hand, and clearing it goes back to "no bid".
+  await uno.locator('.fipe-sim-range').fill('5000');
+  await expect(uno.locator('.fipe-hero')).toBeVisible();
+  await expect(uno.locator('.fipe-details')).toContainText('R$ 5.000,00');
+  await uno.locator('.fipe-sim-reset').click();
+  await expect(uno.locator('.fipe-hero')).toBeHidden();
+  await expect(uno.locator('.fipe-sim-bid')).toHaveText('Arraste para simular um lance');
+
+  // The bid shows up later (login, live update): back to the full card.
+  await page.locator('[data-testid="site-lot-0"] > p').first().evaluate(p => { p.innerHTML = 'Lance atual <strong>R$ 5.000,00</strong>'; });
+  await expect(uno.locator('.fipe-hero')).toBeVisible();
+  await expect(uno).not.toContainText('Lance não encontrado');
+});
+
 test('long listings only look up lots near the screen, and the rest as the buyer scrolls', async () => {
   const tall = `<li>5% referente à comissão do leiloeiro</li><li style="height:700px;list-style:none"></li>`;
   lots = Array.from({ length: 24 }, (_, i) => ({ ...(i % 2 ? GOL : UNO), bid: 5000 + i * 10, fees: tall }));
