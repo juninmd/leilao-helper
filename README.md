@@ -1,4 +1,4 @@
-# Leilão FIPE Helper 🚗
+# <img src="src/icons/icon.svg" alt="" width="36" align="top"> Leilão FIPE Helper
 
 Extensão para **Chrome, Brave, Edge e Firefox** (Manifest V3) que mostra a **Tabela FIPE**, o **custo total**, o **lucro estimado** e o **lance máximo recomendado** em cada lote dos principais sites de leilão de veículos do Brasil.
 
