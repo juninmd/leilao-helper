@@ -938,12 +938,17 @@ function whenNear(card: HTMLElement, run: () => Promise<void>) {
   pendingCards.set(card, () => void run()); // the latest title/bid wins
 }
 
+/** Quiet time that groups a burst of page changes into one scan. */
+const SCAN_QUIET_MS = 150;
+/** Longest a scan may be put off: a clock that ticks faster than SCAN_QUIET_MS would otherwise hold it back forever. */
+const SCAN_MAX_WAIT_MS = 1000;
 let scanTimer: number | null = null;
+let scanDue = 0;
 
 function scanPage() {
-  if (scanTimer !== null) {
-    window.clearTimeout(scanTimer);
-  }
+  const now = performance.now();
+  if (scanTimer !== null) window.clearTimeout(scanTimer);
+  else scanDue = now + SCAN_MAX_WAIT_MS;
 
   scanTimer = window.setTimeout(() => {
     scanTimer = null;
@@ -964,7 +969,7 @@ function scanPage() {
       // Sites whose lot URL we do not know: one vehicle heading and no listing means a lot page.
       void processDetailPage();
     }
-  }, 150);
+  }, Math.max(0, Math.min(SCAN_QUIET_MS, scanDue - now)));
 }
 
 /** True when a mutation was caused by the extension's own UI (which would otherwise re-trigger scans forever). */

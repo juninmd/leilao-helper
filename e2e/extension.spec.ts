@@ -376,6 +376,26 @@ test('lot with no bids uses the initial bid and does not feed on its own panel',
   await expect(panel).toContainText('R$ 9.894,00'); // same profit as the list page at the same bid
 });
 
+// A clock that ticks faster than the scan's quiet time must not hold back the card or a new bid
+test('a page with a fast-ticking clock still gets its cards and follows the bid', async () => {
+  lots = [UNO];
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {
+      const clock = document.createElement('p');
+      document.body.prepend(clock);
+      setInterval(() => { clock.textContent = `Encerra em 00:59,${Math.floor(performance.now() / 100) % 10}`; }, 100);
+    });
+  });
+  await page.goto(LIST_URL);
+  await expect(lotCard(page, 0)).toContainText('R$ 9.894,00', { timeout: 8000 });
+  await page.evaluate(() => {
+    document.querySelector<HTMLInputElement>('#hdMaiorLance')!.value = '10000';
+    document.querySelector('#vlr-0')!.textContent = 'R$ 10.000,00';
+  });
+  await expect(lotCard(page, 0).locator('.fipe-sim-bid')).toHaveText('R$ 10.000,00', { timeout: 3000 });
+});
+
 // 8c ─ wording used by the live site
 test('reads the fees as worded on the live site ("Despesas operacionais")', async () => {
   lots = [{ desc: 'FIAT/UNO MILLE ECONOMY, 08/09', bid: 5000, fees: `
