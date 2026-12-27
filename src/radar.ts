@@ -7,7 +7,9 @@ export interface RadarEntry {
   /** The site's lot card the panel lives in. */
   card: HTMLElement;
   title: string;
-  /** null while FIPE is unknown (not found, error). */
+  /** The lot has a FIPE price. */
+  fipe: boolean;
+  /** null while FIPE (not found, error) or the bid is unknown. */
   profit: number | null;
   score: number | null;
   high: number;
@@ -45,7 +47,7 @@ function sortable(list: RadarEntry[]): Map<RadarEntry, HTMLElement> | null {
 const best = (list: RadarEntry[]) => list.filter(e => e.profit !== null && e.profit > 0).sort((a, b) => b.profit! - a.profit!)[0] ?? null;
 
 function html(list: RadarEntry[], canSort: boolean): string {
-  const priced = list.filter(e => e.profit !== null);
+  const priced = list.filter(e => e.fipe);
   const opp = list.filter(e => (e.score ?? -1) >= GOOD_SCORE).length;
   const risky = list.filter(e => e.high > 0).length;
   const top = best(list);
