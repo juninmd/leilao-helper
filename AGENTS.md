@@ -54,7 +54,7 @@ E2E needs a full Chrome or Chromium: `chrome-headless-shell` does not load exten
 - Pure logic goes in `lib.ts` with a unit test; DOM behavior is covered by e2e.
 - When a new auction lot name does not match, add an entry in `depara.ts` and a case in `tests/model_match.test.ts` (real lot name, real FIPE name). Do not loosen the matcher.
 - Listing cards are evaluated only when near the viewport (`whenNear` in `content_script.ts`) and FIPE lookups run at most 3 at a time (`limited`). E2E listings that need every card evaluated must scroll.
-- `storage.local` keys: `fipe-cache:*` (disposable FIPE answers, usage and cooldown), `lot:*` (the buyer's notes, never drop them), `fipeToken`, `astralComet*` (bid alerts, update check). Settings live in `storage.sync`.
+- `storage.local` keys: `fipe-cache:*` (disposable FIPE answers, usage and cooldown), `lot:*` (the buyer's notes and picked vehicle, never drop them; the key carries the site id except on Freitas, see `lotKey`), `fipeToken`, `astralComet*` (bid alerts, update check). Settings live in `storage.sync`.
 - The FIPE token lives in `storage.local` (`getToken`/`setToken`); older synced copies are moved there on first read.
 - `commissionRate` is stored in **percent** in storage (popup) and converted to a fraction in `settings.ts`. The commission read from the page is already a fraction.
 - BrasilAPI returns `{ modelo, valor }` for models and `{ nome, valor }` for brands; FIPE v2 returns `{ code, name }` and `price`. Do not assume other field names.

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanSiteFees, getDisabledSites, getSettings, isSiteEnabled, parseBackup, affectsCard } from '../src/settings';
+import { cleanSiteFees, getDisabledSites, getSettings, isSiteEnabled, exportBackup, parseBackup, affectsCard } from '../src/settings';
 
 describe('site fees and enabled sites', () => {
   const original = globalThis.chrome;
@@ -12,6 +12,10 @@ describe('site fees and enabled sites', () => {
     } } } as unknown as typeof chrome;
   });
   afterEach(() => { globalThis.chrome = original; });
+
+  it('a backup made before any change can be restored', async () => {
+    expect(parseBackup(await exportBackup())).toMatchObject({ commissionRate: 5, towing: 1500, disabledSites: [], siteFees: {}, astralCometAutoLookup: true });
+  });
 
   it('a site override replaces only the fields it sets', async () => {
     sync = { commissionRate: 5, adminFee: 1900, towing: 1500, siteFees: { copart: { commissionRate: 10, adminFee: 500 } } };
