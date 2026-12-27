@@ -981,3 +981,66 @@ test('favorites from any site keep their numbers in the popup, and a bid past th
   await setBid('R$ 15.000,00'); // past the target and the maximum (≈ R$ 14.423)
   await expect.poll(async () => Object.values(await watch())[0]).toMatchObject({ bid: 15000, overTarget: true, overMax: true });
 });
+
+test('the vehicle picked for a lot is still there after a reload, and a lot of another site with the same path is untouched', async () => {
+  const detail = () => siteDetailPage({ title: 'FIAT UNO MILLE ECONOMY 1.0', bid: 7500 });
+  await serveSite(context, /zukerman\.com\.br|sodresantoro\.com\.br/, { '/lote/123': detail });
+  const page = await open('https://www.zukerman.com.br/lote/123');
+  const panel = page.locator('#fipe-detail-helper');
+  await expect(panel).toContainText('Uno Mille Economy');
+  await panel.locator('.fipe-manual-btn').click();
+  const model = page.locator('.fipe-modal-overlay').getByRole('combobox', { name: /modelo/i });
+  await expect(model).toHaveValue(/Uno Mille/);
+  await model.fill('uno way');
+  await model.press('Enter');
+  await page.locator('#fipe-year').selectOption('2009-1');
+  await page.click('.fipe-modal-submit');
+  await expect(panel).toContainText('R$ 25.000,00');
+  await panel.locator('.fipe-tab[data-tab="lot"]').click();
+  await panel.locator('.fipe-fav').click();
+  await expect(panel.locator('.fipe-fav')).toHaveAttribute('aria-pressed', 'true');
+  await page.waitForTimeout(600); // saves
+
+  await page.reload();
+  await expect(panel).toContainText('Uno Way 1.4 Evo');
+  await expect(panel.locator('.fipe-fav')).toHaveAttribute('aria-pressed', 'true');
+
+  const other = await open('https://www.sodresantoro.com.br/lote/123');
+  await expect(other.locator('#fipe-detail-helper')).toContainText('Uno Mille Economy');
+  await expect(other.locator('#fipe-detail-helper .fipe-fav')).toHaveAttribute('aria-pressed', 'false');
+});
+
+test('a click on a bid notification opens the lot even after the browser stopped the background worker', async () => {
+  const popup = await context.newPage();
+  await popup.goto(popupUrl());
+  const worker = context.serviceWorkers()[0] ?? await context.waitForEvent('serviceworker');
+  const report = (bid: number) => popup.evaluate(b => { void chrome.runtime.sendMessage({ type: 'astral-bid', key: 'lot:copart:/lot/1234567', title: 'Uno', url: 'https://www.copart.com.br/lot/1234567', bid: b, maxBid: 14000, target: 10000 }).catch(() => {}); }, bid);
+  const ids = () => popup.evaluate(() => new Promise<string[]>(done => chrome.notifications.getAll(all => done(Object.keys(all)))));
+  await report(9000);
+  await report(11000);
+  await expect.poll(async () => (await ids()).length).toBe(1);
+  const [id] = await ids();
+
+  await worker.evaluate(() => { (globalThis as unknown as { beforeStop: boolean }).beforeStop = true; });
+  const page = await open('about:blank');
+  const cdp = await context.newCDPSession(page);
+  const { targetInfos } = await cdp.send('Target.getTargets');
+  await cdp.send('Target.closeTarget', { targetId: targetInfos.find(t => t.type === 'service_worker')!.targetId });
+  await page.waitForTimeout(1500); // let it finish shutting down before waking it
+  await popup.evaluate(() => { void chrome.runtime.sendMessage({ type: 'wake' }).catch(() => {}); }); // no answer comes back
+  const restarted = context.serviceWorkers().at(-1)!;
+  await expect.poll(() => restarted.evaluate(() => 'beforeStop' in globalThis)).toBe(false); // a new worker, with empty memory
+  const opened = context.waitForEvent('page');
+  await restarted.evaluate(i => (chrome.notifications.onClicked as unknown as { dispatch(id: string): void }).dispatch(i), id);
+  await expect.poll(async () => (await opened).url()).toBe('https://www.copart.com.br/lot/1234567');
+});
+
+test('popup: a backup exported with the default settings can be imported back', async () => {
+  const popup = await context.newPage();
+  await popup.goto(popupUrl());
+  await popup.click('#tab-api');
+  const download = popup.waitForEvent('download');
+  await popup.click('#exportSettings');
+  await popup.setInputFiles('#importFile', await (await download).path());
+  await expect(popup.locator('#backupHint')).toHaveText('Configurações importadas.');
+});

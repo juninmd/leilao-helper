@@ -139,6 +139,7 @@ export function parseBackup(json: string): Record<string, unknown> | null {
 
 export async function exportBackup(): Promise<string> {
   const res = await storageGet<Record<string, unknown>>('sync', [...BACKUP_KEYS]);
-  const settings = res.ok && res.value ? res.value : {};
+  // Values never changed are not in storage: write their defaults, so a restored file brings back every setting.
+  const settings = { ...DEFAULTS, [AUTO_LOOKUP_KEY]: true, [DISABLED_SITES_KEY]: [], [SITE_FEES_KEY]: {}, ...(res.ok && res.value ? res.value : {}) };
   return JSON.stringify({ app: 'astral-comet', exportedAt: new Date().toISOString(), settings }, null, 2);
 }

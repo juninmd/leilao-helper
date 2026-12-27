@@ -26,6 +26,42 @@ describe('lotKey', () => {
   });
 });
 
+describe('lots of different sites with the same path', () => {
+  const zuk = 'https://www.zukerman.com.br/lote/123';
+  const sodre = 'https://www.sodresantoro.com.br/lote/123';
+  it('get different keys, and Freitas keeps the one it always had', () => {
+    expect(lotKey(zuk)).toBe('lot:zukerman:/lote/123');
+    expect(lotKey(sodre)).toBe('lot:sodre:/lote/123');
+    expect(lotKey('https://www.copart.com.br/x?id=7')).toBe('lot:copart:id-7');
+  });
+  it('moves a record saved under the old key, only to the site it came from', async () => {
+    const backend = memory();
+    const store = new LotStore(backend);
+    backend.data['lot:/lote/123'] = { ...emptyRecord(zuk, 'Uno'), fav: true, note: 'minha nota' };
+    expect(await store.get(lotKey(sodre), sodre, 'Gol')).toEqual(emptyRecord(sodre, 'Gol'));
+    expect(backend.data).toHaveProperty(['lot:/lote/123']);
+    expect(await store.get(lotKey(zuk), zuk, 'Uno')).toMatchObject({ fav: true, note: 'minha nota' });
+    expect(Object.keys(backend.data)).toEqual(['lot:zukerman:/lote/123']);
+  });
+});
+
+describe('savePick', () => {
+  const url = 'https://www.freitasleiloeiro.com.br/Leiloes/LoteDetalhes?leilaoId=1&loteNumero=2';
+  const pick = { categoryKey: 'carros' as const, brandCode: '21', modelCode: '100', yearCode: '2009-1' };
+  it('keeps the chosen vehicle next to the notes, and outlives the favorite', async () => {
+    const backend = memory();
+    const store = new LotStore(backend);
+    await store.save(lotKey(url), { ...emptyRecord(url, 'Lote'), fav: true });
+    await store.savePick(url, 'Lote', pick);
+    await store.unfavorite(lotKey(url));
+    expect(await store.get(lotKey(url), url, 'Lote')).toMatchObject({ fav: false, pick });
+  });
+  it('drops a corrupt pick', () => {
+    expect(sanitize({ pick: { ...pick, categoryKey: 'barcos' } }, emptyRecord('u', 't')).pick).toBeUndefined();
+    expect(sanitize({ pick: { ...pick, modelCode: '../x' } }, emptyRecord('u', 't')).pick).toBeUndefined();
+  });
+});
+
 describe('safeLotUrl', () => {
   it('only lets https links to the auction site through', () => {
     expect(safeLotUrl('https://www.freitasleiloeiro.com.br/Leiloes/LoteDetalhes?id=1')).not.toBeNull();

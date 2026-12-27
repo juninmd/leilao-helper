@@ -644,6 +644,8 @@ function openManual(container: HTMLElement) {
     const input = { detected: parseLot(ctx), initial: overrides.get(container), ipvaFee: settings.ipvaFee };
     showVehiclePicker(input, async (picked, ipvaFee) => {
       overrides.set(container, picked);
+      const url = lotUrl(container, ctx);
+      if (url) void LotStore.fromChrome()?.savePick(url, ctx.description, picked);
       await setIpvaFee(ipvaFee);
       await renderEvaluation(container, ctx, picked);
     });
@@ -785,6 +787,14 @@ async function renderWithMode(container: HTMLElement, ctx: LotContext) {
   buildControls(container);
   const toggle = container.querySelector<HTMLInputElement>('.fipe-auto-toggle');
   if (toggle) toggle.checked = auto;
+
+  if (auto && !overrides.has(container)) {
+    // The vehicle chosen for this lot on an earlier visit.
+    const url = lotUrl(container, ctx);
+    const saved = url ? (await LotStore.fromChrome()?.get(lotKey(url), url, ctx.description))?.pick : undefined;
+    if (container.dataset.sig !== sig) return; // the page changed meanwhile; the newer render takes over
+    if (saved && !overrides.has(container)) overrides.set(container, saved);
+  }
 
   if (auto || overrides.has(container)) {
     await renderEvaluation(container, ctx);

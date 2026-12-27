@@ -31,7 +31,8 @@ chrome.storage?.onChanged?.addListener((changes, area) => {
 });
 
 // Bid alerts (src/bid_alerts.ts): content scripts report each computed bid of a followed lot; notify on the crossing.
-const notificationUrls = new Map<string, string>();
+// The lot's link travels in the notification id: the browser may stop this worker long before the buyer clicks.
+const NOTIFICATION_PREFIX = 'astral-bid|';
 const watchQueue: BidReport[] = [];
 let watching = false;
 
@@ -47,9 +48,7 @@ async function handleBid(report: BidReport) {
   await storageSet('local', { [BID_WATCH_KEY]: pruneWatch(watch) });
   const enabled = !(prefs.ok && prefs.value?.[BID_ALERTS_KEY] === false);
   if (!message || !enabled || !chrome.notifications) return;
-  const id = `astral-bid-${report.key}-${state.at}`;
-  const url = safeLotUrl(report.url);
-  if (url) notificationUrls.set(id, url);
+  const id = `${NOTIFICATION_PREFIX}${state.at}|${safeLotUrl(report.url) ?? ''}`;
   chrome.notifications.create(id, { type: 'basic', iconUrl: chrome.runtime.getURL('dist/icons/128.png'), title: 'Leilão FIPE Helper', message, priority: 1 });
 }
 
@@ -70,7 +69,8 @@ chrome.runtime.onMessage.addListener((message, sender) => {
   void drain();
 });
 chrome.notifications?.onClicked.addListener(id => {
-  const url = notificationUrls.get(id);
+  if (!id.startsWith(NOTIFICATION_PREFIX)) return;
+  const url = safeLotUrl(id.slice(id.indexOf('|', NOTIFICATION_PREFIX.length) + 1));
   if (url) void chrome.tabs.create({ url });
   chrome.notifications.clear(id);
 });
